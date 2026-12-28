@@ -10,5 +10,6 @@ cp Info.plist "$APP/Contents/Info.plist"
 rm -f "$APP/Contents/MacOS/AndrewsVisualizer"   # so an open copy keeps running
 cp .build/release/AndrewsVisualizer "$APP/Contents/MacOS/AndrewsVisualizer"
 codesign --force --sign - "$APP"
+touch "$APP"   # so macOS notices changes such as a new icon
 echo "Built $APP"
 if [[ "${1:-}" == "--run" ]]; then open "$APP"; fi
