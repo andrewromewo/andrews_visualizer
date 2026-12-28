@@ -19,10 +19,22 @@ These use the built-in colours. With a song that has artwork, the cover fills th
 3. **Melt**: the cover turned to liquid, pushed by the bass.
 4. **Aurora** casts curtains of light across a star field using the last few seconds of sound.
 5. **Skyline** is San Francisco at sunset, in pixels. Notes light the Golden Gate Bridge's cables, the crown of Salesforce Tower and the windows downtown. Bass stirs the bay and kicks flash the beacons.
+6. **Orbit** wraps the cover around a planet. Lower notes light the inner rings, higher notes light the outer rings, and three moons glow with the bass, mids and treble.
+7. **Ink** swirls the cover colours through a wash of pigment on warm paper. Kicks leave drops along the edges and treble brightens the fine veins.
+8. **Cathedral** turns the artwork into stained glass. Arches expand around a rotating rose window, and low notes send light through the panes.
+9. **Constellation** traces a drifting star chart. Notes light up stars and their connections, and kicks send meteors across the sky.
 
 ![Aurora: curtains of light over a star field](docs/aurora.jpg)
 
 ![Skyline: Salesforce Tower on the left, a striped sun, and the Golden Gate Bridge on the right, reflected in the bay](docs/skyline.png)
+
+| Orbit | Ink |
+| --- | --- |
+| ![A striped planet with luminous rings and three moons](docs/orbit.jpg) | ![Blue and coral ink marbled across warm paper](docs/ink.jpg) |
+
+| Cathedral | Constellation |
+| --- | --- |
+| ![A twelve-petal stained glass window surrounded by pointed arches](docs/cathedral.jpg) | ![Linked stars over a blue and violet nebula](docs/constellation.jpg) |
 
 ## Run it
 
@@ -46,7 +58,7 @@ You can change both later in System Settings > Privacy & Security. The app is si
 | `A` | Toggle Director mode |
 | `R` | Toggle pointer ripples |
 | `I` | Show song info |
-| `1` `2` `3` `4` `5` | Grooves, Ridges, Melt, Aurora, Skyline |
+| `1` `2` `3` `4` `5` `6` `7` `8` `9` | Grooves, Ridges, Melt, Aurora, Skyline, Orbit, Ink, Cathedral, Constellation |
 | `Tab` | Next scene |
 | `F` or double-click | Full screen |
 | `Space` | Play or pause |
@@ -54,7 +66,7 @@ You can change both later in System Settings > Privacy & Security. The app is si
 
 The **Help** menu lists shortcuts and lets you select the actions directly. Director and ripples start off and remember your choices.
 
-Director compares the music with the rest of the song: calmer moments lean toward Aurora and Ridges, bigger ones toward Skyline and Melt. Scenes that have been away for a while get priority, so they all get a turn. Each scene stays for about 16 to 45 seconds, and changes wait briefly for a beat. Press a scene number or Tab to return to manual control.
+Director compares the music with the rest of the song: calmer moments lean toward Aurora, Orbit and Ridges, bigger ones toward Skyline, Ink and Melt. Scenes that have been away for a while get priority, so they all get a turn. Each scene stays for about 16 to 45 seconds, and changes wait briefly for a beat. Press a scene number or Tab to return to manual control.
 
 Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to leave a trail of small ripples. Use I for the title in this mode.
 
