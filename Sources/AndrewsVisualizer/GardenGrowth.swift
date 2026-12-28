@@ -1,0 +1,161 @@
+import Foundation
+
+/// One reading of the player's clock. Missing or nonsensical values are nil.
+struct PlaybackTiming: Equatable {
+    var position: Double?
+    var duration: Double?
+    /// When the reading was taken, on the same monotonic clock as `CACurrentMediaTime()`.
+    var observedAt: Double
+
+    init(position: Double?, duration: Double?, observedAt: Double) {
+        self.position = position.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        self.duration = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        self.observedAt = observedAt
+    }
+}
+
+/// How far through the song we are, filled in between readings while music plays.
+/// Without usable timing it follows a slow, bounded curve of active playback time instead.
+struct GrowthClock {
+    static let unknownStart = 0.3, unknownLimit = 0.85
+
+    private var position: Double?
+    private var duration: Double?
+    private var anchor = 0.0        // when `position` was true
+    private var heard = 0.0         // active playback time, up to `heardAnchor`
+    private var heardAnchor = 0.0
+    private(set) var playing = false
+
+    /// Start again for a new song. Whether music is playing carries over.
+    mutating func reset(at now: Double) {
+        self = GrowthClock(playing: playing, at: now)
+    }
+
+    init(playing: Bool = false, at now: Double = 0) {
+        self.playing = playing
+        anchor = now
+        heardAnchor = now
+    }
+
+    mutating func setPlaying(_ value: Bool, at now: Double) {
+        guard value != playing else { return }
+        position = position(at: now)
+        anchor = now
+        heard = heard(at: now)
+        heardAnchor = now
+        playing = value
+    }
+
+    /// A reading that lacks a field keeps what is already known about this song.
+    mutating func observe(_ timing: PlaybackTiming) {
+        if let d = timing.duration { duration = d }
+        guard let p = timing.position, position == nil || timing.observedAt >= anchor else { return }
+        position = p
+        anchor = timing.observedAt
+    }
+
+    /// Nil when the player has not given a usable position and duration.
+    func songProgress(at now: Double) -> Double? {
+        guard let duration, let position = position(at: now) else { return nil }
+        return min(max(position / duration, 0), 1)
+    }
+
+    func progress(at now: Double) -> Double {
+        songProgress(at: now)
+            ?? Self.unknownStart + (Self.unknownLimit - Self.unknownStart) * (1 - exp(-heard(at: now) / 200))
+    }
+
+    private func position(at now: Double) -> Double? { position.map { $0 + (playing ? max(0, now - anchor) : 0) } }
+    private func heard(at now: Double) -> Double { heard + (playing ? max(0, now - heardAnchor) : 0) }
+}
+
+enum GardenGrowth {
+    /// Size of one plant part, 0...1. The vertex shader's `grown` must match.
+    static func amount(_ progress: Float, birth: Float, span: Float) -> Float {
+        let t = min(max((progress - birth) / max(span, 1e-4), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Shifts a birth and span so the part is fully grown by the end of the song.
+    static func life(_ birth: Float, _ span: Float) -> (birth: Float, span: Float) {
+        let s = min(span, 0.9)
+        return (min(birth, 0.995 - s), s)
+    }
+}
+
+/// What moves right now. Everything here is smoothed and bounded, and none of it affects growth.
+struct GardenMotion {
+    private(set) var bass: Float = 0
+    private(set) var mid: Float = 0
+    private(set) var treble: Float = 0
+    private(set) var energy: Float = 0
+    private(set) var beat: Float = 0
+    /// Accumulated, so a change in strength changes speed rather than jumping.
+    private(set) var windPhase = 0.0
+    private(set) var cloudPhase = 0.0
+    /// Seconds since the last gust.
+    private(set) var gustAge = 100.0
+
+    static let gustLife = 5.0
+
+    mutating func gust() { gustAge = 0 }
+
+    mutating func advance(by dt: Double, bass b: Float, mid m: Float, treble t: Float, beat k: Float) {
+        func clean(_ v: Float) -> Float { v.isFinite ? min(max(v, 0), 1) : 0 }
+        func ease(_ value: inout Float, _ goal: Float, _ rate: Double) {
+            value += (goal - value) * Float(1 - exp(-dt * rate))
+        }
+        ease(&bass, clean(b), 2.5)
+        ease(&mid, clean(m), 4)
+        ease(&treble, clean(t), 7)
+        ease(&beat, clean(k), 12)
+        ease(&energy, min(1, 1.6 * (clean(b) * 0.4 + clean(m) * 0.4 + clean(t) * 0.2)), 0.45)
+        windPhase += dt * Double(0.7 + 1.3 * energy)
+        cloudPhase += dt * Double(0.006 + 0.03 * energy)
+        gustAge += dt
+        // Wrap where the shader's sines and noise repeat, so Float precision holds.
+        if windPhase > 200 * 2 * .pi { windPhase -= 200 * 2 * .pi }
+    }
+
+    /// Distance the gust has travelled across the island, and how strong it still is.
+    var gustFront: Float { Float(-11 + gustAge * 7) }
+    var gustStrength: Float {
+        let left = Float(max(0, 1 - gustAge / Self.gustLife))
+        return left * left
+    }
+}
+
+/// Orbit and zoom. Turns slowly by itself, and eases back to that after a drag.
+struct GardenCamera {
+    static let restPitch = 0.56, pitches = 0.3...1.12, zooms = 0.8...2.4
+    private static let patience = 3.5, turnRate = 0.024
+
+    private(set) var yaw: Double
+    private(set) var pitch = restPitch
+    private(set) var zoom = 1.0
+    private var zoomGoal = 1.0
+    private var idle = 100.0
+
+    init(yaw: Double = 0.62) { self.yaw = yaw }
+
+    /// Deltas in points.
+    mutating func drag(dx: Double, dy: Double) {
+        guard dx.isFinite, dy.isFinite else { return }
+        yaw = (yaw - dx * 0.007).remainder(dividingBy: 2 * .pi)
+        pitch = min(max(pitch + dy * 0.005, Self.pitches.lowerBound), Self.pitches.upperBound)
+        idle = 0
+    }
+
+    mutating func scroll(_ amount: Double) {
+        guard amount.isFinite else { return }
+        zoomGoal = min(max(zoomGoal * exp(amount), Self.zooms.lowerBound), Self.zooms.upperBound)
+    }
+
+    mutating func advance(by dt: Double) {
+        idle += dt
+        let ease = min(max((idle - Self.patience) / 2.5, 0), 1), back = ease * ease * (3 - 2 * ease)
+        yaw = (yaw + dt * Self.turnRate * back).remainder(dividingBy: 2 * .pi)
+        pitch += (Self.restPitch - pitch) * (1 - exp(-dt * 0.5 * back))
+        zoom += (zoomGoal - zoom) * (1 - exp(-dt * 9))
+    }
+}

@@ -53,6 +53,28 @@ This builds `build/Andrew's Visualizer.app` and opens it. On first launch macOS 
 
 You can change both later in System Settings > Privacy & Security. The app is signed locally, so macOS may ask again after a rebuild.
 
+## Garden Mode
+
+Press `G` to visit a miniature city that grows into a garden over the course of the song.
+
+![Garden Mode: ivy, flowers and trees covering a brick corner building on a floating street](docs/garden.jpg)
+
+- **The song decides the world.** Its genre picks one of ten neighbourhoods, from jazz brownstones to a country barn. Its album sets the materials and its artwork the colours. The same song always brings back the same place, and songs without a known genre get a city street.
+- **The position decides the growth.** Streets are bare at the start and overgrown by the end. Join halfway and it is half grown. Seeking and pausing work as you would expect. If Music gives no position, the garden grows slowly by itself.
+- **The sound moves it.** Bass sways the branches, treble lights the pollen, and beats shake petals loose.
+
+Director and ripples wait while you are in the garden, and pick up where they were when you leave.
+
+| Key | In the garden |
+| --- | --- |
+| `G` | Return to your scene |
+| Drag | Look around |
+| Scroll | Zoom |
+| `R` | Send a gust of wind |
+| `I` | Show song info and how much has grown |
+
+A scene number or `Tab` also leaves the garden. The other keys work as usual.
+
 ## Keys
 
 | Key | Action |
@@ -60,6 +82,7 @@ You can change both later in System Settings > Privacy & Security. The app is si
 | `A` | Toggle Director mode |
 | `R` | Toggle pointer ripples |
 | `I` | Show song info |
+| `G` | Garden Mode |
 | `1` `2` `3` `4` `5` `6` `7` `8` `9` | Grooves, Ridges, Melt, Aurora, Skyline, Orbit, Ink, Cathedral, Constellation |
 | `Tab` | Next scene |
 | `F` or double-click | Full screen |
@@ -72,7 +95,7 @@ Director compares the music with the rest of the song: calmer moments lean towar
 
 Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to leave a trail of small ripples. Use I for the title in this mode.
 
-Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene transitions, the newer scenes' response to sound, low sample rates and offscreen rendering. It also presses the scene, Director, ripple and playback keys in a real app window, without touching your music.
+Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene transitions, the newer scenes' response to sound, low sample rates and offscreen rendering. It also presses the scene, Director, ripple and playback keys in a real app window, without touching your music. The garden checks cover growth timing, repeatable worlds, song changes and rendering, using made-up songs.
 
 ## How it works
 
@@ -83,6 +106,8 @@ Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene tr
 - `Palette.swift`: picks colours from the cover
 - `Renderer.swift`, `Shaders.swift`: Metal drawing; the last 8.5 seconds of spectrum are kept in a texture that every scene reads
 
+- `Garden*.swift`: Garden Mode. `GardenIdentity` turns a song into seeds and a genre, `GardenGrowth` holds the song clock, movement and camera, `GardenKits` and `GardenArchitecture` build the neighbourhoods, `GardenGenerator` plants them, and `GardenRenderer` and `GardenShaders` draw them
+
 The app icon is drawn by `Icon/make-icon.swift`; run `Icon/make-icon.sh` to rebuild it.
 
 To save a picture of each scene and check GPU time:
@@ -92,6 +117,13 @@ open "build/Andrew's Visualizer.app" --args --snapshots /path/to/folder
 ```
 
 Add `--no-artwork` to use the built-in colours instead of the album cover, as in the pictures above.
+
+To look at the garden without playing anything, save pictures of made-up songs, or open one that grows in a minute (add a genre to choose the place):
+
+```bash
+open "build/Andrew's Visualizer.app" --args --garden-snapshots /path/to/folder
+open "build/Andrew's Visualizer.app" --args --garden-demo Jazz
+```
 
 ## What's next
 

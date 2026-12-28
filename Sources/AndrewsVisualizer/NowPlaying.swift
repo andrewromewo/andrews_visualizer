@@ -4,6 +4,28 @@ struct Track: Equatable {
     var title = ""
     var artist = ""
     var album = ""
+    var albumArtist = ""
+    var genre = ""
+    /// The player's own identifier, if it has one.
+    var id = ""
+
+    /// True when only details differ, such as a corrected title or a genre that arrived late.
+    func isSameSong(as other: Track) -> Bool {
+        let sameNames = title == other.title && artist == other.artist && album == other.album
+        guard !id.isEmpty, !other.id.isEmpty else { return sameNames }
+        // Some streams keep one identifier while the songs change.
+        return id == other.id && (title == other.title || (artist == other.artist && album == other.album))
+    }
+
+    /// Keeps details that a later, less complete reading of the same song left out.
+    func filled(from earlier: Track) -> Track {
+        guard isSameSong(as: earlier) else { return self }
+        var t = self
+        if t.albumArtist.isEmpty { t.albumArtist = earlier.albumArtist }
+        if t.genre.isEmpty { t.genre = earlier.genre }
+        if t.id.isEmpty { t.id = earlier.id }
+        return t
+    }
 }
 
 protocol PlaybackControls {
@@ -20,6 +42,12 @@ final class NowPlaying: PlaybackControls {
     private(set) var state = State.stopped
     private(set) var track = Track()
     var onTrack: ((Track, CGImage?) -> Void)?
+    /// Sent with every reading, including the ones that find the same song. Can arrive before `onTrack`.
+    var onTiming: ((Track, PlaybackTiming) -> Void)?
+    /// Garden Mode reads more often, to notice seeks.
+    var interval = 5.0 {
+        didSet { if timer != nil, interval != oldValue { schedule(); refresh() } }
+    }
 
     private let queue = DispatchQueue(label: "visualizer.nowplaying")
     private var timer: Timer?
@@ -30,8 +58,13 @@ final class NowPlaying: PlaybackControls {
         DistributedNotificationCenter.default().addObserver(
             forName: .init("com.apple.Music.playerInfo"), object: nil, queue: .main
         ) { [weak self] _ in self?.refresh() }
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
+        schedule()
         refresh()
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
     }
 
     /// Says exactly "play" or "pause" rather than toggling, and reports what happened.
@@ -63,35 +96,55 @@ final class NowPlaying: PlaybackControls {
 
     private func refresh() {
         queue.async { [self] in
-            // The running check keeps this from launching Music.
+            // The running check keeps this from launching Music. Each detail is read on its
+            // own, because some kinds of track lack some of them.
             let result = Self.osascript("""
             if application "Music" is not running then return "notrunning"
             tell application "Music"
                 set s to player state as text
                 if s is "stopped" then return s
                 set d to character id 31
-                return s & d & (name of current track) & d & (artist of current track) & d & (album of current track)
+                set t to current track
+                set {n, a, b, c, g, i, p, l} to {"", "", "", "", "", "", "", ""}
+                try
+                    set n to name of t
+                end try
+                try
+                    set a to artist of t
+                end try
+                try
+                    set b to album of t
+                end try
+                try
+                    set c to album artist of t
+                end try
+                try
+                    set g to genre of t
+                end try
+                try
+                    set i to persistent ID of t
+                end try
+                try
+                    set l to duration of t
+                end try
+                try
+                    set p to player position
+                end try
+                return s & d & n & d & a & d & b & d & c & d & g & d & i & d & p & d & l
             end tell
             """)
-            let parts = result.output.components(separatedBy: "\u{1F}")
-            let state: State
-            switch parts[0] {
-            case "notrunning": state = .notRunning
-            case "playing", "fast forwarding", "rewinding": state = .playing
-            case "paused": state = .paused
-            case "stopped": state = .stopped
-            default: state = result.error.contains("-1743") ? .noAccess : .stopped
-            }
-            DispatchQueue.main.async { self.state = state }
+            let reading = Reading(output: result.output, error: result.error, at: CACurrentMediaTime())
+            DispatchQueue.main.async { self.state = reading.state }
 
-            guard parts.count == 4 else { return }
-            let track = Track(title: parts[1], artist: parts[2], album: parts[3])
+            guard let found = reading.track else { return }
+            let track = found.filled(from: lastRead)
+            if let timing = reading.timing { DispatchQueue.main.async { self.onTiming?(track, timing) } }
             let changed = track != lastRead
             if changed { retries = 3 }
             else if retries > 0 { retries -= 1 }
             else { return }
             lastRead = track
-            let art = Self.artwork()
+            let art = Self.artwork(of: track)
             if art != nil { retries = 0 }
             guard changed || art != nil else { return }
             DispatchQueue.main.async {
@@ -101,15 +154,43 @@ final class NowPlaying: PlaybackControls {
         }
     }
 
-    private static func artwork() -> CGImage? {
+    /// One reply from Music, with every detail optional.
+    struct Reading {
+        var state = State.stopped
+        var track: Track?
+        var timing: PlaybackTiming?
+
+        init(output: String, error: String, at now: Double) {
+            let parts = output.components(separatedBy: "\u{1F}")
+            switch parts[0] {
+            case "notrunning": state = .notRunning
+            case "playing", "fast forwarding", "rewinding": state = .playing
+            case "paused": state = .paused
+            case "stopped": state = .stopped
+            default: state = error.contains("-1743") ? .noAccess : .stopped
+            }
+            guard parts.count == 9 else { return }
+            let found = Track(title: parts[1], artist: parts[2], album: parts[3], albumArtist: parts[4], genre: parts[5], id: parts[6])
+            guard !found.title.isEmpty || !found.id.isEmpty else { return }   // between songs
+            track = found
+            // Some regions write a decimal comma.
+            func number(_ text: String) -> Double? { Double(text.replacingOccurrences(of: ",", with: ".")) }
+            timing = PlaybackTiming(position: number(parts[7]), duration: number(parts[8]), observedAt: now)
+        }
+    }
+
+    /// Nil if there is no cover, or if the song changed while it was being read.
+    private static func artwork(of track: Track) -> CGImage? {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("visualizer-art-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
-        _ = osascript("""
+        let result = osascript("""
         tell application "Music" to set artData to raw data of artwork 1 of current track
         set f to open for access POSIX file "\(file.path)" with write permission
         write artData to f
         close access f
+        tell application "Music" to return name of current track
         """)
+        guard result.output == track.title || track.title.isEmpty || result.output.isEmpty else { return nil }
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }

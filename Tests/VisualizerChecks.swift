@@ -78,6 +78,7 @@ struct VisualizerChecks {
 
     @MainActor static func main() throws {
         KeyboardChecks.run()
+        try GardenChecks.run()
 
         var director = Director()
         var scene = VisualScene.grooves
