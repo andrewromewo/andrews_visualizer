@@ -7,7 +7,6 @@ private struct Uniforms {
     var motion = SIMD4<Float>.zero
     var scenes = SIMD4<Float>.zero
     var ground = SIMD4<Float>.zero
-    var waves = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
     var accents = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
 }
 
@@ -32,21 +31,23 @@ final class Renderer: NSObject, MTKViewDelegate {
     var ripples = false {
         didSet { waves.removeAll() }
     }
+    // Many small, short waves dropped along the pointer's path read as one smooth trail.
+    // The gap and life keep the count under the limit, so none is cut off early.
+    private static let waveLimit = 14, waveLife = 0.55, waveGap = 0.042
     private var waves: [(point: CGPoint, start: Double)] = []
-    private var lastMove = -10.0
-    private var lastFeedback = -10.0
+    private var aspect = 1.6
 
+    /// `point` runs from 0 to 1 across the window, with y pointing up.
     func ripple(at point: CGPoint) {
         guard ripples else { return }
         let now = CACurrentMediaTime()
-        let newGesture = now - lastMove > 0.45
-        lastMove = now
-        if let last = waves.last, now - last.start < 0.22 { return }
-        if waves.count == 4 { waves.removeFirst() }
-        waves.append((point, now))
-        if newGesture && now - lastFeedback > 0.8 {
-            lastFeedback = now
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        func distance(_ other: CGPoint) -> Double { hypot((point.x - other.x) * aspect, point.y - other.y) }
+
+        waves.removeAll { now - $0.start > Self.waveLife }
+        let last = waves.last
+        if last == nil || (now - last!.start >= Self.waveGap && distance(last!.point) > 0.012),
+           waves.count < Self.waveLimit {
+            waves.append((point, now))
         }
     }
 
@@ -173,17 +174,16 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.scenes = [Float(previousScene.rawValue), Float(scene.rawValue), artMix, oldArt == nil ? 0 : 1]
         u.ground = SIMD4(palette.ground, energy)
         let now = CACurrentMediaTime()
-        waves.removeAll { now - $0.start > 1.25 }
-        func wave(_ i: Int) -> SIMD4<Float> {
-            guard i < waves.count else { return .zero }
-            let w = waves[i]
-            return [Float(w.point.x), Float(w.point.y), Float(now - w.start), 1]
+        waves.removeAll { now - $0.start > Self.waveLife }
+        var wavePoints = [SIMD4<Float>](repeating: .zero, count: Self.waveLimit)
+        for (i, w) in waves.enumerated() {
+            wavePoints[i] = [Float(w.point.x), Float(w.point.y), Float((now - w.start) / Self.waveLife), 1]
         }
-        u.waves = (wave(0), wave(1), wave(2), wave(3))
         u.accents = (SIMD4(palette.accents[0], 1), SIMD4(palette.accents[1], 1), SIMD4(palette.accents[2], 1))
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.setFragmentBytes(wavePoints, length: MemoryLayout<SIMD4<Float>>.stride * wavePoints.count, index: 1)
         encoder.setFragmentTexture(history, index: 0)
         encoder.setFragmentTexture(art, index: 1)
         encoder.setFragmentTexture(oldArt ?? art, index: 2)
@@ -197,6 +197,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         advance()
         onFrame?()
         let bounds = view.convertToBacking(view.bounds).size
+        if bounds.height > 0 { aspect = bounds.width / bounds.height }
         var size = scene.drawableSize(for: bounds)
         if sceneMix < 1 {
             let previous = previousScene.drawableSize(for: bounds)

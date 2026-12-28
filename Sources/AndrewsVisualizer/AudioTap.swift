@@ -74,10 +74,15 @@ final class AudioTap {
     }
 
     func stop() {
-        control.sync {
+        // Connecting blocks while macOS shows its permission prompt, so don't wait
+        // forever: the system cleans up the tap when the app exits anyway.
+        let done = DispatchSemaphore(value: 0)
+        control.async { [self] in
             timer?.cancel()
             disconnect()
+            done.signal()
         }
+        _ = done.wait(timeout: .now() + 0.5)
     }
 
     private func check() {

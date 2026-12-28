@@ -42,7 +42,7 @@ You can change both later in System Settings > Privacy & Security. The app is si
 | Key | Action |
 | --- | --- |
 | `A` | Toggle Director mode |
-| `R` | Toggle pointer ripples and trackpad haptics |
+| `R` | Toggle pointer ripples |
 | `I` | Show song info |
 | `1` `2` `3` `4` `5` | Grooves, Ridges, Melt, Aurora, Skyline |
 | `Tab` | Next scene |
@@ -54,7 +54,7 @@ The **Help** menu lists shortcuts and lets you select the actions directly. Dire
 
 Director compares the music with the rest of the song: calmer moments lean toward Aurora and Ridges, bigger ones toward Skyline and Melt. Scenes that have been away for a while get priority, so they all get a turn. Each scene stays for about 16 to 45 seconds, and changes wait briefly for a beat. Press a scene number or Tab to return to manual control.
 
-Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to send waves through the scene. A new gesture requests a light tap on supported trackpads. Use I for the title in this mode.
+Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to leave a trail of small ripples. Use I for the title in this mode.
 
 Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, low sample rates and offscreen rendering.
 

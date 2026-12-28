@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ])
         menu("Scene", [
             item("Director Mode", #selector(toggleDirector), "a"),
-            item("Pointer Ripples & Haptics", #selector(toggleRipples), "r"),
+            item("Pointer Ripples", #selector(toggleRipples), "r"),
             item("Show Song Info", #selector(songInfo), "i"),
             .separator()
         ] + VisualScene.allCases.map {
@@ -196,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         help.addItem(.sectionHeader(title: "Tips"))
         for tip in ["Director follows the music and changes scenes.",
                     "Picking a scene turns Director off.", "Move to make waves. Press I for song info.",
-                    "Haptics depend on your trackpad settings.", "Double-click to toggle full screen."] {
+                    "Double-click to toggle full screen."] {
             help.addItem(NSMenuItem(title: tip, action: nil, keyEquivalent: ""))
         }
         let holder = NSMenuItem()

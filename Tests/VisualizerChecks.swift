@@ -48,13 +48,25 @@ struct VisualizerChecks {
         let renderer = try Renderer(samples: buffer)
         renderer.analyzer.update(from: buffer, dt: 1 / 60)
         precondition(renderer.analyzer.spectrum.allSatisfy { $0.isFinite })
+        renderer.ripples = true
+        func sweep() {
+            for i in 0..<50 {
+                renderer.ripple(at: CGPoint(x: 0.2 + Double(i) * 0.012, y: 0.35 + 0.15 * sin(Double(i) / 9)))
+                usleep(8000)
+            }
+        }
         for s in VisualScene.allCases {
             renderer.show(s, animated: false)
+            sweep()
             guard let (image, seconds) = renderer.snapshot(size: CGSize(width: 1152, height: 720)) else {
                 fatalError("Snapshot failed")
             }
             if s == .skyline, let path = CommandLine.arguments.dropFirst().first {
                 try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+            if let folder = ProcessInfo.processInfo.environment["RIPPLE_SHOTS"] {
+                try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(s.title).png"))
             }
             print(s.title, seconds)
         }

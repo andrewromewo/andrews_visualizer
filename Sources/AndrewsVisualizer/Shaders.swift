@@ -9,11 +9,11 @@ struct Uniforms {
     float4 motion;  // history row (fractional), record angle, scene mix, frame seed
     float4 scenes;  // from, to, artwork mix, previous artwork present
     float4 ground;
-    float4 waves[4];
     float4 accent[3];
 };
 
 constant float ROWS = 512.0;
+constant int WAVES = 14;
 constant float PI = 3.14159265;
 constexpr sampler historySampler(filter::linear, s_address::clamp_to_edge, t_address::repeat);
 constexpr sampler artSampler(filter::linear, mip_filter::linear, address::mirrored_repeat);
@@ -27,6 +27,7 @@ vertex VOut fullscreen(uint id [[vertex_id]]) {
 
 struct Scene {
     constant Uniforms &u;
+    constant float4 *waves;
     texture2d<float> history;
     texture2d<float> art;
     texture2d<float> oldArt;
@@ -300,22 +301,23 @@ struct Scene {
         float2 p = float2(pixel.x * 2.0 - u.view.x, u.view.y - pixel.y * 2.0) / u.view.y;
         float2 displacement = 0.0;
         float glint = 0.0;
-        for (int i = 0; i < 4; ++i) {
-            float4 wave = u.waves[i];
+        for (int i = 0; i < WAVES; ++i) {
+            float4 wave = waves[i];                            // x, y, age 0...1, in use
             if (wave.w == 0.0) break;
             float2 delta = p - (wave.xy * 2.0 - 1.0) * float2(u.view.x / u.view.y, 1.0);
             float r = length(delta);
-            float d = r - wave.z * 1.35;
-            float amplitude = exp(-55.0 * d * d) * smoothstep(0.0, 0.08, wave.z)
-                            * (1.0 - smoothstep(0.05, 1.25, wave.z));
-            displacement += delta / max(r, 0.001) * (0.032 * amplitude * sin(29.0 * d));
-            glint += amplitude * (0.5 + 0.5 * cos(29.0 * d));
+            if (r > 0.5) continue;
+            float left = 1.0 - wave.z;
+            float d = r - 0.30 * (1.0 - left * left);          // quick at first, then settles
+            float amplitude = exp(-420.0 * d * d) * smoothstep(0.0, 0.12, wave.z) * left * left;
+            displacement += delta / max(r, 0.02) * (0.012 * amplitude * sin(55.0 * d));
+            glint += amplitude;
         }
         p += displacement;
         float3 col = draw(u.scenes.y, p);
         if (u.motion.z < 1.0) col = mix(draw(u.scenes.x, p), col, smoothstep(0.0, 1.0, u.motion.z));
         float2 e = pixel / u.view.xy - 0.5;
-        col += u.accent[1].rgb * glint * 0.12;
+        col += u.accent[1].rgb * min(glint, 1.5) * 0.07;
         col *= 0.75 + 0.5 * u.ground.w;
         col *= 1.0 - 0.55 * dot(e, e);
         col += (hash(pixel + u.motion.w) - 0.5) / 200.0;       // hides banding in dark gradients
@@ -325,10 +327,11 @@ struct Scene {
 
 fragment float4 visualizer(VOut in [[stage_in]],
                            constant Uniforms &u [[buffer(0)]],
+                           constant float4 *waves [[buffer(1)]],
                            texture2d<float> history [[texture(0)]],
                            texture2d<float> art [[texture(1)]],
                            texture2d<float> oldArt [[texture(2)]]) {
-    Scene s { u, history, art, oldArt };
+    Scene s { u, waves, history, art, oldArt };
     return float4(s.shade(in.pos.xy), 1.0);
 }
 """
