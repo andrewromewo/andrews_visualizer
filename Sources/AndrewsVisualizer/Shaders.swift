@@ -6,8 +6,8 @@ using namespace metal;
 struct Uniforms {
     float4 view;    // width, height, seconds, artwork present
     float4 levels;  // bass, mid, treble, beat
-    float4 motion;  // history row (fractional), record angle, scene mix, frame seed
-    float4 scenes;  // from, to, artwork mix, previous artwork present
+    float4 motion;  // history row (fractional), record angle, reserved, frame seed
+    float4 scenes;  // scene, reserved, artwork mix, previous artwork present
     float4 ground;
     float4 accent[3];
 };
@@ -391,8 +391,7 @@ struct Scene {
             glint += amplitude;
         }
         p += displacement;
-        float3 col = draw(u.scenes.y, p);
-        if (u.motion.z < 1.0) col = mix(draw(u.scenes.x, p), col, smoothstep(0.0, 1.0, u.motion.z));
+        float3 col = draw(u.scenes.x, p);
         float2 e = pixel / u.view.xy - 0.5;
         col += u.accent[1].rgb * min(glint, 1.5) * 0.07;
         col *= 0.75 + 0.5 * u.ground.w;
@@ -401,6 +400,13 @@ struct Scene {
         return saturate(col);
     }
 };
+
+fragment float4 compositeScene(VOut in [[stage_in]],
+                               constant float4 &params [[buffer(0)]],
+                               texture2d<float> layer [[texture(0)]]) {
+    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
+    return float4(layer.sample(linearSampler, in.pos.xy / params.xy).rgb * params.z, 1.0);
+}
 
 fragment float4 visualizer(VOut in [[stage_in]],
                            constant Uniforms &u [[buffer(0)]],

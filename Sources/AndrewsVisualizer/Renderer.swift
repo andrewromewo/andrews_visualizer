@@ -10,6 +10,34 @@ private struct Uniforms {
     var accents = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
 }
 
+/// Keep the visible mix when a second selection interrupts a crossfade.
+private struct SceneFade {
+    private static let duration = 0.7
+    private(set) var destination = VisualScene.grooves
+    private(set) var weights = VisualScene.allCases.map { $0 == .grooves ? Float(1) : 0 }
+    private var start: [Float] = []
+    private var elapsed = 0.0
+
+    mutating func show(_ next: VisualScene, animated: Bool) {
+        if animated && next == destination { return }
+        destination = next
+        start = weights
+        elapsed = 0
+        if !animated { advance(by: Self.duration) }
+    }
+
+    mutating func advance(by dt: Double) {
+        guard !start.isEmpty else { return }
+        elapsed += dt
+        let t = Float(min(1, elapsed / Self.duration))
+        let mix = t * t * (3 - 2 * t)
+        for i in weights.indices {
+            weights[i] = start[i] * (1 - mix) + (i == destination.rawValue ? mix : 0)
+        }
+        if t == 1 { start = [] }
+    }
+}
+
 final class Renderer: NSObject, MTKViewDelegate {
     static let pixelFormat = MTLPixelFormat.bgra8Unorm
     private static let rows = 512
@@ -19,7 +47,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     let analyzer = Analyzer()
     var isPlaying = false
     var onFrame: (() -> Void)?
-    private(set) var scene = VisualScene.grooves
+    private var fade = SceneFade()
+    var scene: VisualScene { fade.destination }
 
     private let samples: SampleBuffer
     private let queue: MTLCommandQueue
@@ -59,8 +88,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var hasArt = false
     private var palette = Palette.standard
     private var paletteGoal = Palette.standard
-    private var previousScene = VisualScene.grooves
-    private var sceneMix: Float = 1
+    private let composite: MTLRenderPipelineState
+    private var targets: [VisualScene: MTLTexture] = [:]
     private var row = 0.0
     private var spin = 0.0
     private var time = 0.0
@@ -81,6 +110,13 @@ final class Renderer: NSObject, MTKViewDelegate {
         d.colorAttachments[0].pixelFormat = Self.pixelFormat
         pipeline = try device.makeRenderPipelineState(descriptor: d)
 
+        d.fragmentFunction = library.makeFunction(name: "compositeScene")
+        let color = d.colorAttachments[0]!
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.destinationRGBBlendFactor = .one
+        composite = try device.makeRenderPipelineState(descriptor: d)
+
         let h = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: Analyzer.bands, height: Self.rows, mipmapped: false)
         history = device.makeTexture(descriptor: h)!
         let blank = [Float16](repeating: 0, count: Analyzer.bands * Self.rows * 2)
@@ -91,10 +127,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func show(_ next: VisualScene, animated: Bool = true) {
-        guard next != scene else { return }
-        previousScene = scene
-        scene = next
-        sceneMix = animated ? 0 : 1
+        fade.show(next, animated: animated)
     }
 
     func trackChanged() { director = Director() }
@@ -135,10 +168,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         return texture
     }
 
-    private func advance() {
-        let now = CACurrentMediaTime()
-        let dt = min(now - lastTick, 0.1)
-        lastTick = now
+    func advance(by dt: Double) {
         time += dt
         analyzer.update(from: samples, dt: Float(dt))
         if directing && isPlaying {
@@ -152,7 +182,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         artMix = min(1, artMix + Float(dt / 1.2))
         if artMix == 1 { oldArt = nil }
         if isPlaying { spin += dt * 2 * .pi * (100.0 / 3) / 60 }   // 33 1/3 rpm
-        sceneMix = min(1, sceneMix + Float(dt / 0.7))
+        fade.advance(by: dt)
         palette.approach(paletteGoal, amount: 1 - exp(-Float(dt) * 2.5))
 
         let before = Int(row)
@@ -166,12 +196,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         if row >= 196_608 { row -= 196_608 }
     }
 
-    private func encode(_ pass: MTLRenderPassDescriptor, size: CGSize, into commands: MTLCommandBuffer) {
+    private func encodeScene(_ scene: VisualScene, pass: MTLRenderPassDescriptor, size: CGSize, into commands: MTLCommandBuffer) -> Bool {
         var u = Uniforms()
         u.view = [Float(size.width), Float(size.height), Float(time), hasArt ? 1 : 0]
         u.levels = [analyzer.bass, analyzer.mid, analyzer.treble, analyzer.beat]
-        u.motion = [Float(row), Float(spin.truncatingRemainder(dividingBy: 2 * .pi)), sceneMix, Float.random(in: 0..<100)]
-        u.scenes = [Float(previousScene.rawValue), Float(scene.rawValue), artMix, oldArt == nil ? 0 : 1]
+        u.motion = [Float(row), Float(spin.truncatingRemainder(dividingBy: 2 * .pi)), 0, Float.random(in: 0..<100)]
+        u.scenes = [Float(scene.rawValue), 0, artMix, oldArt == nil ? 0 : 1]
         u.ground = SIMD4(palette.ground, energy)
         let now = CACurrentMediaTime()
         waves.removeAll { now - $0.start > Self.waveLife }
@@ -180,7 +210,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             wavePoints[i] = [Float(w.point.x), Float(w.point.y), Float((now - w.start) / Self.waveLife), 1]
         }
         u.accents = (SIMD4(palette.accents[0], 1), SIMD4(palette.accents[1], 1), SIMD4(palette.accents[2], 1))
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         encoder.setFragmentBytes(wavePoints, length: MemoryLayout<SIMD4<Float>>.stride * wavePoints.count, index: 1)
@@ -189,24 +219,65 @@ final class Renderer: NSObject, MTKViewDelegate {
         encoder.setFragmentTexture(oldArt ?? art, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
+        return true
+    }
+
+    // Keep each scene at its own resolution through the entire fade. Only
+    // the final composite is tied to the window's drawable.
+    private func encode(_ pass: MTLRenderPassDescriptor, size: CGSize, into commands: MTLCommandBuffer) -> Bool {
+        // Skip contributions that round to zero in the 8-bit output.
+        let active = VisualScene.allCases.filter { fade.weights[$0.rawValue] >= 0.5 / 255 }
+        for layer in targets.keys where !active.contains(layer) { targets[layer] = nil }
+        if let only = active.first, active.count == 1, only.drawableSize(for: size) == size {
+            targets.removeAll()
+            return encodeScene(only, pass: pass, size: size, into: commands)
+        }
+        for layer in active {
+            let resolution = layer.drawableSize(for: size)
+            let w = Int(resolution.width), h = Int(resolution.height)
+            if targets[layer]?.width != w || targets[layer]?.height != h {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixelFormat,
+                                                                 width: w, height: h, mipmapped: false)
+                d.storageMode = .private
+                d.usage = [.renderTarget, .shaderRead]
+                targets[layer] = device.makeTexture(descriptor: d)
+            }
+            guard let target = targets[layer] else { return false }
+            let offscreen = MTLRenderPassDescriptor()
+            offscreen.colorAttachments[0].texture = target
+            offscreen.colorAttachments[0].loadAction = .dontCare
+            offscreen.colorAttachments[0].storeAction = .store
+            guard encodeScene(layer, pass: offscreen, size: resolution, into: commands) else { return false }
+        }
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.setRenderPipelineState(composite)
+        for layer in active {
+            var params = SIMD4<Float>(Float(size.width), Float(size.height), fade.weights[layer.rawValue], 0)
+            encoder.setFragmentBytes(&params, length: MemoryLayout.size(ofValue: params), index: 0)
+            encoder.setFragmentTexture(targets[layer], index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
+        encoder.endEncoding()
+        return true
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        advance()
+        let now = CACurrentMediaTime()
+        advance(by: min(now - lastTick, 0.1))
+        lastTick = now
         onFrame?()
         let bounds = view.convertToBacking(view.bounds).size
         if bounds.height > 0 { aspect = bounds.width / bounds.height }
-        var size = scene.drawableSize(for: bounds)
-        if sceneMix < 1 {
-            let previous = previousScene.drawableSize(for: bounds)
-            if previous.width < size.width { size = previous }
-        }
+        let size = VisualScene.presentationSize(for: bounds)
         if view.drawableSize != size { view.drawableSize = size }
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let commands = queue.makeCommandBuffer() else { return }
-        encode(pass, size: view.drawableSize, into: commands)
+        let actual = CGSize(width: drawable.texture.width, height: drawable.texture.height)
+        guard encode(pass, size: actual, into: commands) else { return }
         commands.present(drawable)
         commands.commit()
     }
@@ -222,9 +293,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
         pass.colorAttachments[0].storeAction = .store
-        encode(pass, size: CGSize(width: width, height: height), into: commands)
+        guard encode(pass, size: CGSize(width: width, height: height), into: commands) else { return nil }
         commands.commit()
         commands.waitUntilCompleted()
+        guard commands.status == .completed else { return nil }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         target.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),

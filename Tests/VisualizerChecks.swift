@@ -2,6 +2,46 @@ import AppKit
 
 @main
 struct VisualizerChecks {
+    // Compare the last frame before a rapid second selection with the first
+    // frame afterwards, at the same clock time. Allow rounding and dithering.
+    static func checkFades() throws {
+        let renderer = try Renderer(samples: SampleBuffer())
+        func frame(_ size: CGSize) -> Data {
+            guard let (image, _) = renderer.snapshot(size: size),
+                  let data = image.dataProvider?.data else { fatalError("Fade render failed") }
+            return data as Data
+        }
+        let small = CGSize(width: 160, height: 100)
+        let scenes = VisualScene.allCases
+        for from in scenes {
+            for to in scenes where to != from {
+                renderer.show(from, animated: false)
+                renderer.show(to)
+                renderer.advance(by: 0.27)
+                let before = frame(small)
+                renderer.show(scenes[(to.rawValue + 1) % scenes.count])
+                let after = frame(small)
+                precondition(zip(before, after).allSatisfy { abs(Int($0) - Int($1)) <= 4 })
+            }
+        }
+        // Exercise the mixed-resolution path and the return to direct drawing.
+        let retina = VisualScene.presentationSize(for: CGSize(width: 2240, height: 1400))
+        renderer.show(.melt, animated: false)
+        renderer.show(.grooves)
+        renderer.advance(by: 0.35)
+        let middle = frame(retina)
+        // Render each endpoint at the exact same time as the midpoint.
+        renderer.show(.grooves, animated: false)
+        let grooves = frame(retina)
+        renderer.show(.melt, animated: false)
+        let melt = frame(retina)
+        for i in stride(from: 0, to: middle.count, by: 137) {
+            let expected = (Int(grooves[i]) + Int(melt[i])) / 2
+            precondition(abs(Int(middle[i]) - expected) <= 4)
+        }
+        print("Scene transitions passed")
+    }
+
     static func main() throws {
         var director = Director()
         var scene = VisualScene.grooves
@@ -41,6 +81,7 @@ struct VisualizerChecks {
             precondition(seconds.allSatisfy { $0 > 30 && $0 < 200 })
         }
         print("Director timing passed")
+        try checkFades()
 
         let buffer = SampleBuffer()
         buffer.sampleRate = 22050

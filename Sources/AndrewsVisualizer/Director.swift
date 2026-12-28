@@ -6,7 +6,16 @@ enum VisualScene: Int, CaseIterable {
 
     /// The heavier scenes draw fewer pixels on large Retina screens to hold 60 fps.
     private var maxPixels: Double { [6.0e6, 2.3e6, 1.8e6, 2.3e6, 3.2e6][rawValue] }
+    static func presentationSize(for size: CGSize) -> CGSize {
+        // Changing the drawable pool mid-fade can briefly expose an older frame.
+        scaled(size, maxPixels: 6.0e6)
+    }
+
     func drawableSize(for size: CGSize) -> CGSize {
+        Self.scaled(size, maxPixels: maxPixels)
+    }
+
+    private static func scaled(_ size: CGSize, maxPixels: Double) -> CGSize {
         let k = min(1, (maxPixels / max(size.width * size.height, 1)).squareRoot())
         return CGSize(width: max(1, (size.width * k).rounded()), height: max(1, (size.height * k).rounded()))
     }
