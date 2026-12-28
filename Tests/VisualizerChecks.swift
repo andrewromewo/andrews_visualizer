@@ -19,16 +19,27 @@ struct VisualizerChecks {
         precondition(scene == .aurora)
         play(600, -20, 0.85)
         precondition(scene == .aurora)
-        play(480, -20, 0.85)
+        play(345, -20, 0.85)   // a new pick is ready, but waits for a kick
         precondition(scene == .aurora)
         play(1, -20, 0.85, beat: 1)
         precondition(scene == .melt)
         play(2700, -20, 0.85)
         precondition(scene != .melt)
-        director = Director()
-        scene = .grooves
-        play(420, -25, 0.60)
-        precondition(scene == .skyline)
+        // Ordinary songs swing around a modest level. Whatever that level is,
+        // every scene should get a turn and none should take over.
+        for level: Float in [0.08, 0.18, 0.35, 0.6] {
+            director = Director()
+            scene = .grooves
+            var seconds = [Double](repeating: 0, count: VisualScene.allCases.count)
+            for i in 0..<(60 * 480) {
+                let t = Double(i) / 60
+                let swing = Float(0.6 * sin(t / 9) + 0.4 * sin(t / 3.7))
+                play(1, -24 + 2 * swing, level * (1 + 0.5 * swing), beat: i % 30 == 0 ? 1 : 0)
+                seconds[scene.rawValue] += 1.0 / 60
+            }
+            print("Level", level, "seconds per scene", seconds.map { Int($0) })
+            precondition(seconds.allSatisfy { $0 > 30 && $0 < 200 })
+        }
         print("Director timing passed")
 
         let buffer = SampleBuffer()

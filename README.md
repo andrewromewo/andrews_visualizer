@@ -18,6 +18,8 @@ These use the built-in colours. With a song that has artwork, the cover fills th
 4. **Aurora** casts curtains of light across a star field using the last few seconds of sound.
 5. **Skyline** lights up a pixel city at sunset. Different frequency bands lift the rooftops and light the windows. Bass stirs the water and kicks flash the rooftop beacons.
 
+![Aurora: curtains of light over a star field](docs/aurora.jpg)
+
 ![Skyline with a striped sun, pixel towers and waterfront reflections](docs/skyline.png)
 
 ## Run it
@@ -50,7 +52,7 @@ You can change both later in System Settings > Privacy & Security. The app is si
 
 The **Help** menu lists shortcuts and lets you select the actions directly. Director and ripples start off and remember your choices.
 
-Director follows sustained changes in energy and waits briefly for a beat to start the next crossfade. It also changes scenes during long, steady passages. Press a scene number or Tab to return to manual control.
+Director compares the music with the rest of the song: calmer moments lean toward Aurora and Ridges, bigger ones toward Skyline and Melt. Scenes that have been away for a while get priority, so they all get a turn. Each scene stays for about 16 to 45 seconds, and changes wait briefly for a beat. Press a scene number or Tab to return to manual control.
 
 Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to send waves through the scene. A new gesture requests a light tap on supported trackpads. Use I for the title in this mode.
 
@@ -60,6 +62,7 @@ Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, low samp
 
 - `AudioTap.swift`: Core Audio process tap on Music
 - `Analyzer.swift`: FFT, log-spaced spectrum, automatic gain, beat detection
+- `Director.swift`: the scene list, and choosing scenes to suit the music
 - `NowPlaying.swift`: song, artwork and playback control through AppleScript
 - `Palette.swift`: picks colours from the cover
 - `Renderer.swift`, `Shaders.swift`: Metal drawing; the last 8.5 seconds of spectrum are kept in a texture that every scene reads
