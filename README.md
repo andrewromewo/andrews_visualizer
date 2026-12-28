@@ -4,25 +4,37 @@
 
 A full-screen visualizer for Music and Spotify on the Mac. It follows whichever one is playing, listens only to those two apps (not the microphone, not anything else) and takes its colours from the album artwork.
 
-![Ridges: glowing lines form a mountain range under a round sun](docs/ridges.jpg)
-
-| Grooves | Melt |
-| --- | --- |
-| ![Grooves: bright notes along the rings of a spinning record](docs/grooves.jpg) | ![Melt: flowing liquid colour with fine contour lines](docs/melt.jpg) |
-
-These use the built-in colours. With a song that has artwork, the cover fills the sun and the record label, and sets the colours.
+![Skyline: Salesforce Tower on the left, a striped sun, and the Golden Gate Bridge on the right, reflected in the bay](docs/skyline.png)
 
 ## Scenes
 
 1. **Grooves**: a record cut live. Each groove is one moment of the song, drifting outward from the spinning cover. Low notes are at the bottom, high notes at the top.
 2. **Ridges**: the song as a mountain range, receding under an album-cover sun.
 3. **Melt**: the cover turned to liquid, pushed by the bass.
-4. **Aurora** casts curtains of light across a star field using the last few seconds of sound.
-5. **Skyline** is San Francisco at sunset, in pixels. Notes light the Golden Gate Bridge's cables, the crown of Salesforce Tower and the windows downtown. Bass stirs the bay and kicks flash the beacons.
+4. **Aurora**: curtains of light across a star field, drawn from the last few seconds of sound.
+5. **Skyline**: San Francisco at sunset, in pixels. Notes light the Golden Gate Bridge's cables, the crown of Salesforce Tower and the windows downtown. Bass stirs the bay and kicks flash the beacons.
+6. **Orbit**: the cover wrapped around a planet. Lower notes light the inner rings, higher notes light the outer rings, and three moons glow with the bass, mids and treble.
+7. **Ink**: the cover's colours swirled through a wash of pigment on warm paper. Kicks leave drops along the edges and treble brightens the fine veins.
+8. **Cathedral**: the artwork as stained glass. Arches expand around a rotating rose window, and low notes send light through the panes.
+9. **Constellation**: a drifting star chart. Notes light up stars and their connections, and kicks send meteors across the sky.
 
-![Aurora: curtains of light over a star field](docs/aurora.jpg)
+| Grooves | Ridges |
+| --- | --- |
+| ![Grooves: bright notes along the rings of a spinning record](docs/grooves.jpg) | ![Ridges: glowing lines form a mountain range under a round sun](docs/ridges.jpg) |
 
-![Skyline: Salesforce Tower on the left, a striped sun, and the Golden Gate Bridge on the right, reflected in the bay](docs/skyline.png)
+| Melt | Aurora |
+| --- | --- |
+| ![Melt: flowing liquid colour with fine contour lines](docs/melt.jpg) | ![Aurora: curtains of light over a star field](docs/aurora.jpg) |
+
+| Orbit | Ink |
+| --- | --- |
+| ![Orbit: a striped planet with luminous rings and three moons](docs/orbit.jpg) | ![Ink: blue and coral ink marbled across warm paper](docs/ink.jpg) |
+
+| Cathedral | Constellation |
+| --- | --- |
+| ![Cathedral: a twelve-petal stained glass window](docs/cathedral.jpg) | ![Constellation: linked stars over a blue and violet nebula](docs/constellation.jpg) |
+
+All of these pictures use the built-in colours. With a song that has artwork, every scene takes its colours from the cover, and several show the cover itself.
 
 ## Run it
 
@@ -61,7 +73,7 @@ If both are playing, the visualizer stays with the one it was already showing. P
 | `A` | Toggle Director mode |
 | `R` | Toggle pointer ripples |
 | `I` | Show song info |
-| `1` `2` `3` `4` `5` | Grooves, Ridges, Melt, Aurora, Skyline |
+| `1` `2` `3` `4` `5` `6` `7` `8` `9` | Grooves, Ridges, Melt, Aurora, Skyline, Orbit, Ink, Cathedral, Constellation |
 | `Tab` | Next scene |
 | `F` or double-click | Full screen |
 | `Space` | Play or pause |
@@ -69,11 +81,11 @@ If both are playing, the visualizer stays with the one it was already showing. P
 
 The **Help** menu lists shortcuts and lets you select the actions directly. Director and ripples start off and remember your choices.
 
-Director compares the music with the rest of the song: calmer moments lean toward Aurora and Ridges, bigger ones toward Skyline and Melt. Scenes that have been away for a while get priority, so they all get a turn. Each scene stays for about 16 to 45 seconds, and changes wait briefly for a beat. Press a scene number or Tab to return to manual control.
+Director compares the music with the rest of the song: calmer moments lean toward Aurora, Orbit and Ridges, bigger ones toward Skyline, Ink and Melt. Scenes that have been away for a while get priority, so they all get a turn. Each scene stays for about 16 to 45 seconds, and changes wait briefly for a beat. Press a scene number or Tab to return to manual control.
 
 Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to leave a trail of small ripples. Use I for the title in this mode.
 
-Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, low sample rates and offscreen rendering.
+Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene transitions, the newer scenes' response to sound, low sample rates and offscreen rendering.
 
 ## How it works
 
@@ -94,6 +106,10 @@ open "build/Andrew's Visualizer.app" --args --snapshots /path/to/folder
 ```
 
 Add `--no-artwork` to use the built-in colours instead of the album cover, as in the pictures above.
+
+## What's next
+
+See the [roadmap](ROADMAP.md) for what is planned after v1.0.
 
 ## License
 

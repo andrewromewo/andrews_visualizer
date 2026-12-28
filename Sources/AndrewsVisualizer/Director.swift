@@ -1,11 +1,11 @@
 import Foundation
 
 enum VisualScene: Int, CaseIterable {
-    case grooves, ridges, melt, aurora, skyline
-    var title: String { ["Grooves", "Ridges", "Melt", "Aurora", "Skyline"][rawValue] }
+    case grooves, ridges, melt, aurora, skyline, orbit, ink, cathedral, constellation
+    var title: String { ["Grooves", "Ridges", "Melt", "Aurora", "Skyline", "Orbit", "Ink", "Cathedral", "Constellation"][rawValue] }
 
     /// The heavier scenes draw fewer pixels on large Retina screens to hold 60 fps.
-    private var maxPixels: Double { [6.0e6, 2.3e6, 1.8e6, 2.3e6, 3.2e6][rawValue] }
+    private var maxPixels: Double { [6.0e6, 2.3e6, 1.8e6, 2.3e6, 3.2e6, 2.8e6, 1.8e6, 2.5e6, 1.1e6][rawValue] }
     static func presentationSize(for size: CGSize) -> CGSize {
         // Changing the drawable pool mid-fade can briefly expose an older frame.
         scaled(size, maxPixels: 6.0e6)
@@ -32,6 +32,10 @@ struct Director {
     private static func suits(_ scene: VisualScene) -> Float {
         switch scene {
         case .aurora: return -1.2
+        case .cathedral: return 0.26
+        case .constellation: return -0.25
+        case .orbit: return -0.85
+        case .ink: return 0.85
         case .ridges: return -0.5
         case .grooves: return 0
         case .skyline: return 0.5
