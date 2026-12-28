@@ -29,6 +29,8 @@ These use the built-in colours. With a song that has artwork, the cover fills th
 Needs macOS 14.4 or later and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
+git clone https://github.com/andrewromewo/andrews_visualizer.git
+cd andrews_visualizer
 ./build.sh --run
 ```
 
@@ -40,6 +42,17 @@ This builds `build/Andrew's Visualizer.app` and opens it. On first launch macOS 
 Spotify needs its Mac app, not the web player. Spotify shares album covers as web links, so the visualizer downloads each cover from Spotify. With Music it never goes online.
 
 You can change both later in System Settings > Privacy & Security. The app is signed locally, so macOS may ask again after a rebuild.
+
+### Music and Spotify together
+
+If both are playing, the visualizer stays with the one it was already showing. Pause that one to switch. The playback keys control whichever app it is following.
+
+### If nothing moves
+
+- Check that a song is playing in the Mac app and its volume is up.
+- In System Settings > Privacy & Security > Screen & System Audio Recording, allow Andrew's Visualizer.
+- If the visuals move but the title and cover are missing, allow it to control Music or Spotify under Privacy & Security > Automation.
+- If you just changed a permission, quit the visualizer and open it again.
 
 ## Keys
 
