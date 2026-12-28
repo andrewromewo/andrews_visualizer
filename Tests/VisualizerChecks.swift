@@ -42,6 +42,31 @@ struct VisualizerChecks {
         print("Scene transitions passed")
     }
 
+    // Compare two renders at the same time so ambient motion and dithering
+    // alone cannot satisfy the audio response check.
+    static func checkAudioResponse() throws {
+        let input = SampleBuffer()
+        let active = try Renderer(samples: input)
+        let silent = try Renderer(samples: SampleBuffer())
+        input.write((0..<4096).map { Float(sin(Double($0) * 0.009)) })
+        for _ in 0..<9 {
+            active.advance(by: 1.0 / 60)
+            silent.advance(by: 1.0 / 60)
+        }
+        let size = CGSize(width: 320, height: 200)
+        for scene in [VisualScene.orbit, .ink, .cathedral, .constellation] {
+            active.show(scene, animated: false)
+            silent.show(scene, animated: false)
+            guard let a = active.snapshot(size: size)?.0.dataProvider?.data,
+                  let b = silent.snapshot(size: size)?.0.dataProvider?.data else {
+                fatalError("Could not render audio comparison")
+            }
+            let changes = zip(a as Data, b as Data).filter { abs(Int($0) - Int($1)) > 5 }
+            precondition(changes.count > 500, "Missing audio response in \(scene.title)")
+        }
+        print("Orbit, Ink, Cathedral and Constellation audio response passed")
+    }
+
     static func main() throws {
         var director = Director()
         var scene = VisualScene.grooves
@@ -82,6 +107,7 @@ struct VisualizerChecks {
         }
         print("Director timing passed")
         try checkFades()
+        try checkAudioResponse()
 
         let buffer = SampleBuffer()
         buffer.sampleRate = 22050

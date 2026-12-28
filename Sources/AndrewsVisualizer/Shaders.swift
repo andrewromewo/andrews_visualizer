@@ -9,6 +9,8 @@ struct Uniforms {
     float4 motion;  // history row (fractional), record angle, reserved, frame seed
     float4 scenes;  // scene, reserved, artwork mix, previous artwork present
     float4 ground;
+    float4 drops;       // start times of the four most recent kicks
+    float4 currents;    // smoothed treble, mid, bass, beat
     float4 accent[3];
 };
 
@@ -366,12 +368,331 @@ struct Scene {
         return col;
     }
 
+    // 6. Looking across a tilted orbital plane. The near arc passes in front
+    // of the planet, while the far arc disappears behind it.
+    float3 orbit(float2 p) {
+        float t = u.view.z;
+        float px = 2.0 / u.view.y;
+        float3 ice = mix(tint(1.0), float3(0.42, 0.72, 1.0), 0.32);
+        float3 fire = mix(tint(0.0), float3(1.0, 0.46, 0.23), 0.25);
+        float cloud = fbm(p * 2.7 + float2(0.012 * t, 7.0), 5);
+        float dust = exp(-3.5 * abs(p.y + 0.55 * p.x + cloud - 0.52));
+        float3 col = u.ground.rgb * 0.42 + ice * (0.015 + 0.64 * dust * pow(cloud, 3.0));
+        for (int i = 0; i < 2; ++i) {
+            float2 cell = (p + float2(0.002 * t, 0.0)) * (i == 0 ? 50.0 : 14.0);
+            float id = hash(floor(cell));
+            if (id < 0.86) continue;
+            float2 pos = fract(cell) - 0.22 - 0.56 * float2(hash(floor(cell) + 7), hash(floor(cell) - 3));
+            float d = length(pos) * (i == 0 ? 1.0 : 2.2);
+            float light = exp(-d * d * 110.0) + 0.18 * exp(-d * 9.0);
+            col += mix(ice, float3(1), id) * light * (id - 0.86) * (3.8 + 1.5 * sin(t + id * 700.0) + 5.0 * u.levels.z);
+        }
+
+        float zoom = clamp(u.view.x / u.view.y * 0.78, 0.56, 1.0);
+        p /= zoom;
+        px /= zoom;
+        float tilt = 0.32 + 0.09 * sin(0.12 * t);
+        float2 axis = float2(cos(tilt), sin(tilt));
+        float2 q = float2(dot(p, axis), dot(p, float2(-axis.y, axis.x)));
+        float open = 0.34 + 0.08 * sin(0.16 * t);
+        float2 plane = float2(q.x, q.y / open);
+        float r = length(plane);
+        float dist = length(p);
+        float radius = 0.465 + 0.018 * u.levels.x;
+        float halo = max(0.0, dist - radius);
+        col += mix(fire, ice, smoothstep(-0.45, 0.45, p.y)) *
+               (0.25 * exp(-5.0 * halo) + (0.55 + u.levels.w * 0.4) * exp(-58.0 * halo));
+        if (dist < radius + px) {
+            float3 n = float3(q / radius, sqrt(saturate(1.0 - dist * dist / (radius * radius))));
+            float diffuse = smoothstep(-0.28, 0.95, dot(n, float3(-0.55, 0.64, 0.54)));
+            float2 uv = float2(atan2(n.x, n.z), asin(clamp(n.y, -1.0, 1.0))) / PI;
+            float b = fbm(uv * float2(3.0, 9.0) + float2(0.05 * t, 1.0), 5);
+            float stripes = fbm(float2(uv.x - t * 0.026, uv.y * 26.0 + b * 1.4), 4);
+            float3 gas = mix(fire, ice, smoothstep(-0.19, 0.20, uv.y + 0.22 * (b - 0.5)));
+            gas = mix(gas, tint(0.5), smoothstep(0.48, 0.85, stripes) * 0.8);
+            float2 face = float2(p.x, -p.y) / radius * (0.5 - 0.1 * n.z) + 0.5;
+            float3 globe = mix(gas, cover(face, 0.0), 0.74) * (0.65 + 0.8 * stripes);
+            float artWeight = mix(u.scenes.w, u.view.w, smoothstep(0.0, 1.0, u.scenes.z));
+            globe = mix(gas * (0.4 + 1.13 * stripes), globe, artWeight);
+            globe *= 0.09 + 1.15 * diffuse;
+            globe += ice * pow(1.0 - n.z, 3.0) * (0.38 + diffuse);
+            col = mix(col, globe, 1.0 - smoothstep(radius - px, radius + px, dist));
+        }
+
+        // Concentric particle lanes advance more slowly at larger radii.
+        if (r > 0.55 && r < 1.38 && (q.y < 0.0 || dist > radius)) {
+            float angle = atan2(plane.y, plane.x);
+            float lane = floor((r - 0.55) * 64.0);
+            float seed = hash(float2(lane, 8.0));
+            float orbitR = 0.55 + (lane + 0.5) / 64.0;
+            float freq = saturate((orbitR - 0.6) / 0.7);
+            float energy = heardSoft(freq, u.motion.x - 14.0 * (1.0 + cos(angle)));
+            float phase = angle - t * 0.39 / pow(orbitR, 1.5) + seed * 20.0;
+            float thickness = abs(r - orbitR) * length(float2(cos(angle) * open, sin(angle)));
+            float beam = exp(-thickness * 420.0);
+            float3 color = mix(tint(freq), float3(1), 0.14 + 0.36 * energy);
+            float belt = smoothstep(0.57, 0.68, r) * (1.0 - smoothstep(1.15, 1.37, r));
+            belt *= 0.14 + 0.86 * smoothstep(0.014, 0.034, abs(r - 0.93));
+            float grains = noise(float2(cos(phase), sin(phase)) * 60.0 + lane);
+            float trail = pow(0.5 + 0.5 * cos(phase), 32.0);
+            float glow = (0.045 + beam * (0.12 + seed * seed * 0.60) + 0.55 * pow(grains, 5.0));
+            col += color * belt * (glow * (0.62 + 1.8 * energy) + beam * trail * (1.0 + u.levels.y));
+        }
+        for (int i = 0; i < 3; ++i) {
+            float a = float(i) * 2.16 + t * (0.55 - float(i) * 0.14) + 0.23;
+            float2 delta = q - float2(cos(a), open * sin(a)) * (0.70 + 0.30 * float(i));
+            float size = 0.019 + 0.009 * float(i);
+            float d = length(delta);
+            if (d > 0.25 || (sin(a) > 0.0 && dist < radius)) continue;
+            float3 light = tint(float(i) * 0.5);
+            col += light * exp(-d * 20.0) * (0.55 + u.levels[i]);
+            float3 normal = float3(delta / size, sqrt(saturate(1.0 - d * d / (size * size))));
+            float sun = saturate(dot(normal, float3(-0.7, 0.6, 0.38)));
+            col = mix(col, light * (0.12 + sun) + sun * 0.5, 1.0 - smoothstep(size - px, size + px, d));
+        }
+        return col;
+    }
+
+    // 7. Backtrace a sheet of pigment through pairs of counter-rotating
+    // vortices. Each radial twist preserves area and stretches the dye into curls.
+    float2 eddy(float2 p, float2 center, float scale, float spin) {
+        float2 offset = p - center;
+        float a = spin * exp(-dot(offset, offset) / (scale * scale));
+        float c = cos(a), s = sin(a);
+        return center + float2(c * offset.x - s * offset.y, s * offset.x + c * offset.y);
+    }
+
+    float3 ink(float2 p) {
+        float t = u.view.z * 0.17;
+        float2 q = p;
+        q.y += 0.12 * sin(2.6 * q.x + t) - 0.08 * q.x;
+        // Start with small, local whorls, then work back to the larger currents.
+        for (int i = 0; i < 4; ++i) {
+            float k = float(i);
+            float radius = 0.11 + 0.11 * k;
+            float a = t * (1.15 - 0.17 * k) + k * 4.2;
+            float2 center = float2(0.68 + 0.41 * cos(a), 0.35 * sin(a * 1.7));
+            float band = u.currents[i];
+            float spin = 2.6 + 1.3 * sin(a) + 0.46 * band;
+            q = eddy(q, center, radius, spin);
+            q = eddy(q, -center + float2(0.08, 0.23 * cos(a)), radius, -spin * 1.12);
+        }
+        q = eddy(q, float2(0.18 * sin(t), -0.09), 0.54, 3.8 + 1.15 * sin(t) + 0.12 * u.currents.y);
+        float2 grain = float2(fbm(q * 4.7 + t * 0.17, 5), fbm(q * 5.6 - t * 0.23 + 71.0, 5)) - 0.5;
+        q += 0.23 * grain;
+        float folds = fbm(q * float2(2.0, 7.0) + 0.8 * grain + float2(t * 0.3, 0), 5);
+        float fiber = fbm(q * 32.0, 3);
+        float h = q.y + 0.43 * (folds - 0.5) + 0.06 * (fiber - 0.5);
+        float pulse = heardSoft(0.035, u.motion.x - abs(h) * 140.0);
+        float width = 0.52 + 0.13 * sin(q.x * 3.0 + t) + 0.14 * pulse;
+        float edge = width - abs(h);
+        float wash = smoothstep(-0.17, 0.16, edge);
+        float valley = h + 0.15 * sin(q.x * 2.0 - t) + 0.08 * sin(14.0 * h + folds * 9.0);
+        float3 paper = float3(0.95, 0.92, 0.84);
+        float3 dark = mix(float3(0.025, 0.09, 0.16), u.ground.rgb, 0.3);
+        float3 blue = mix(tint(1.0), float3(0.025, 0.33, 0.49), 0.55);
+        float3 red = mix(tint(0.0), float3(0.85, 0.16, 0.08), 0.37);
+        float3 gold = mix(tint(0.5), float3(1.0, 0.65, 0.19), 0.38);
+        float aa = clamp(fwidth(valley), 0.02, 0.15);
+        float3 dye = mix(blue, red, smoothstep(-aa, aa, valley));
+        float density = 0.6 * folds + 0.4 * fiber;
+        dye = mix(dye, dark, smoothstep(0.47, 0.70, density) * (1.0 - 0.35 * smoothstep(-aa, aa, valley)));
+        float vein = valley + 0.16 * sin(q.x * 3.2 + t);
+        float line = 0.014 + 0.015 * u.levels.z;
+        float blur = max(0.008, 0.5 * fwidth(vein));
+        dye = mix(dye, gold, (1.0 - smoothstep(line - blur, line + blur, abs(vein))) * min(1.0, line / blur));
+        dye = mix(dye, paper, 0.52 * smoothstep(0.56, 0.76, folds) * smoothstep(0.03, 0.16, abs(h)));
+        float3 col = mix(paper, dye, wash);
+        col *= 1.0 - 0.32 * exp(-abs(edge) * 48.0);
+        // Drops diffuse along the wet edge, leaving a darker rim.
+        for (int i = 0; i < 4; ++i) {
+            float stamp = u.drops[i];
+            float age = u.view.z - stamp;
+            if (age >= 0.85) break;
+            float2 seed = float2(hash(float2(stamp, 3)), hash(float2(stamp, 17)));
+            float2 spot = float2((seed.x - 0.5) * u.view.x / u.view.y * 1.7, seed.y < 0.5 ? -0.64 : 0.64);
+            float d = length(p - spot + 0.045 * grain);
+            float r = (0.04 + 0.11 * seed.y) * (1.0 - exp(-age * 6.0));
+            float ring = exp(-abs(d - r) * 98.0);
+            float drop = 1.0 - smoothstep(r * 0.6, r + 0.018, d);
+            float fade = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.14, 0.85, age));
+            col = mix(col, seed.y < 0.5 ? blue : red, (0.38 * drop + 0.42 * ring) * fade);
+        }
+        col += 0.045 * (hash(floor(p * u.view.y)) - 0.5);
+        return col;
+    }
+
+    // 8. Fold the view into twelve bays. A rose window anchors the centre
+    // while successive tiers of lancet arches pass the viewer.
+    float3 cathedral(float2 p) {
+        float t = u.view.z;
+        p /= clamp(u.view.x / u.view.y, 0.62, 1.0);
+        float r = max(length(p), 0.0001);
+        float theta = atan2(p.y, p.x) + 0.047 * t;
+        float sector = PI / 6.0;
+        float a = abs(fract(theta / sector + 0.5) - 0.5) * sector;
+        float2 q = float2(sin(a), cos(a)) * r;
+        float px = 2.0 / u.view.y;
+        float3 gold = mix(float3(1.0, 0.68, 0.29), tint(0.5), 0.32);
+        float3 ruby = mix(float3(0.85, 0.04, 0.17), tint(0.0), 0.32);
+        float3 sapphire = mix(float3(0.055, 0.12, 0.62), tint(1.0), 0.36);
+        float3 turquoise = mix(float3(0.02, 0.78, 0.84), tint(1.0), 0.44);
+        float3 lead = float3(0.016, 0.012, 0.035);
+        float audio = heardSoft(saturate(0.06 + 0.56 * r), u.motion.x - r * 33.0);
+        float3 glass;
+        float seam, rib, trim, light;
+        float2 uv;
+        if (r < 0.55) {
+            // Twelve petals, inset quatrefoils and an outer string of jewels.
+            float petal = length((q - float2(0, 0.294)) * float2(2.55, 1.0));
+            float2 leaf = q - float2(0.0, 0.298);
+            float flower = length(float2(max(abs(leaf.y), leaf.x) - 0.020, min(abs(leaf.y), leaf.x))) - 0.021;
+            float bead = length(q - float2(0, 0.487));
+            float rim = abs(r - 0.524);
+            float spoke = sin(0.5 * sector - a) * r;
+            rib = min(min(abs(petal - 0.15) * 0.62, abs(r - 0.105)), min(abs(rim - 0.017), abs(r - 0.45)));
+            if (r > 0.105 && r < 0.51) rib = min(rib, spoke);
+            trim = min(abs(rib - 0.008), abs(bead - 0.022));
+            seam = min(abs(flower), abs(petal - 0.116) * 0.55);
+            if (r < 0.105) seam = abs(r - 0.055 - 0.009 * cos(12.0 * theta));
+            glass = petal < 0.15 ? (petal < 0.116 ? ruby : turquoise) : sapphire;
+            if (flower < 0.0 || bead < 0.022) glass = gold * 1.35;
+            if (r < 0.105) glass = mix(gold, float3(1.0), exp(-18.0 * r));
+            light = 0.83 + 0.29 * cos(45.0 * petal - t) + 0.5 * u.levels.x;
+            uv = float2(q.x * 4.0, q.y * 1.7);
+        } else {
+            // Logarithmic depth keeps the arch pattern seamless as it expands.
+            float depth = log(r / 0.55) / 0.86 - t * 0.115;
+            float x = a * 2.0 / sector;
+            float y = fract(depth);
+            float arch = length(float2((x + 0.48) * 0.46, max(0.0, y - 0.36))) - 0.607;
+            float lancet = length(float2((abs(x - 0.38) + 0.15) * 0.46, max(0.0, y - 0.27))) - 0.21;
+            float eye = length(float2(x * 0.36, y - 0.625));
+            float join = min(y, 1.0 - y);
+            float frame = min(abs(arch), min(join, (1.0 - x) * 0.32));
+            rib = min(frame, min(abs(eye - 0.115), abs(lancet))) * r * 0.82;
+            trim = min(abs(frame - 0.025), abs(eye - 0.088)) * r * 0.82;
+            float2 cut = float2(x * 3.0, y * 8.0);
+            float2 diamonds = abs(fract(float2(cut.x + cut.y, cut.x - cut.y)) - 0.5);
+            seam = min(diamonds.x, diamonds.y) * r * 0.078;
+            if (eye < 0.115) seam = abs(eye - 0.06) * r;
+            glass = arch < 0.0 ? sapphire : ruby * 0.58;
+            if (lancet < 0.0) glass = mix(turquoise, sapphire, 0.5 + 0.5 * sin(floor(cut.y) + 1.2));
+            if (eye < 0.115) glass = eye < 0.06 ? gold : ruby;
+            if (frame < 0.025) glass = lead;
+            light = smoothstep(0.55, 0.69, r) * (0.63 + 0.42 * y + 0.28 * u.levels.y);
+            uv = float2(x, y);
+        }
+        float frost = noise(uv * 35.0) * 0.36 + noise(uv * 11.0) * 0.44 + 0.56;
+        glass *= mix(float3(1), cover(uv, 1.6) * 1.55 + 0.24, 0.48);
+        float3 col = glass * frost * (light + 0.88 * audio);
+        col = mix(lead, col, smoothstep(0.0008, 0.0018 + px, seam) * smoothstep(0.003, 0.005 + px, rib));
+        col += gold * (0.55 + audio) * exp(-trim * 470.0);
+        col += gold * exp(-6.5 * r) * (0.78 + 0.48 * u.levels.w);
+        col += gold * exp(-abs(r - 0.55) * 130.0) * 0.65;
+        return col;
+    }
+
+    float starLink(float2 a, float2 b, float energy, float px) {
+        float2 delta = b - a;
+        float len2 = dot(delta, delta);
+        float f = saturate(-dot(a, delta) / max(0.0001, len2));
+        float2 offset = a + f * delta;
+        float width = px * 1.15 + 0.002;
+        if (dot(offset, offset) > width * width) return 0.0;
+        float link = 1.0 - smoothstep(0.82, 1.20 + 0.44 * energy, sqrt(len2));
+        float pulse = pow(0.5 + 0.5 * cos(6.28 * f - u.view.z * 3.0), 10.0);
+        return link * (1.0 - smoothstep(0.0, width, length(offset))) * (0.36 + energy + 0.16 * pulse);
+    }
+
+    // 9. A moving star chart. Keep each star in its own patch of sky so
+    // neighbouring patches agree on the same endpoints as the camera drifts.
+    float3 constellation(float2 p) {
+        float t = u.view.z;
+        float2 sky = p + float2(t * 0.013, 0.06 * sin(t * 0.11));
+        float3 blue = mix(float3(0.25, 0.57, 1.0), tint(1), 0.36);
+        float3 amber = mix(float3(1.0, 0.77, 0.45), tint(0.5), 0.47);
+        float3 violet = mix(float3(0.52, 0.16, 0.86), tint(0.0), 0.26);
+        float3 col = u.ground.rgb * 0.44 + float3(0.0, 0.006, 0.046);
+        float2 clouds = p + float2(t * 0.004, 0);
+        float mist = fbm(clouds * 1.6 + 27.3, 5);
+        float veil = fbm(clouds * 3.7 + 2.3 * mist, 6);
+        float stream = clouds.y - 0.43 * clouds.x + 0.92 * (mist - 0.5);
+        float dust = exp(-abs(stream) * 2.6);
+        float3 cloudColor = mix(blue, violet, smoothstep(0.25, 0.74, mist));
+        col += cloudColor * pow(veil, 2.8) * (0.19 + dust * 1.65);
+        col += amber * dust * pow(veil, 7.0) * (2.4 + u.levels.y);
+        for (int i = 0; i < 2; ++i) {
+            float2 grid = (p + float2(t * (0.005 + 0.004 * i), 0)) * (i == 0 ? 112.0 : 41.0);
+            float id = hash(floor(grid) + 51.0);
+            if (id < 0.75) continue;
+            float2 d = fract(grid) - 0.2 - 0.6 * float2(hash(floor(grid)), hash(floor(grid) + 7.0));
+            float sparkle = 0.65 + 0.28 * sin(t * 1.8 + id * 150.0) + 0.6 * u.levels.z;
+            col += mix(blue, float3(1), id) * smoothstep(0.75, 0.94, id + 0.13 * dust) * sparkle * pow(id, 9.0) * exp(-dot(d, d) * (i == 0 ? 29.0 : 115.0));
+        }
+
+        float2 grid = sky * 3.25;
+        float px = 6.5 / u.view.y;
+        float2 base = floor(grid + 0.5) - 1.0;
+        float2 pos[9];
+        float strength[9];
+        #pragma clang loop unroll(full)
+        for (int i = 0; i < 9; ++i) {
+            float2 cell = base + float2(i % 3, i / 3);
+            float seed = hash(cell + 19.3);
+            float2 drift = float2(sin(t * 0.24 + 47.0 * seed), cos(t * 0.19 + 137.0 * seed));
+            float2 offset = float2(hash(cell + 37.1), hash(cell - 17.8)) - 0.5;
+            pos[i] = cell + offset * 0.80 + drift * 0.085 - grid;
+            float v = heardSoft(0.03 + 0.93 * seed, u.motion.x - 2.0);
+            strength[i] = v;
+            float d = length(pos[i]);
+            if (d > 0.45) continue;
+            float size = (0.011 + 0.022 * pow(seed, 3.0) + 0.022 * v);
+            float lum = 0.64 + 0.23 * sin(47.0 * seed + t * 1.4) + v * 1.8;
+            float3 hue = mix(blue, amber, smoothstep(0.34, 0.73, seed));
+            float2 ray = abs(pos[i]);
+            float star = exp(-min(ray.x, ray.y) * 170.0 - d * 16.0);
+            col += hue * lum * (0.62 * exp(-d * 11.0) + star * 0.85);
+            col += mix(hue, float3(1), 0.82) * (1.0 - smoothstep(size - px, size + px, d));
+        }
+        // Each edge appears once. Fade the diagonals through a tie instead
+        // of flipping them abruptly when two stars drift past each other.
+        float lines = 0;
+        #pragma clang loop unroll(full)
+        for (int i = 0; i < 9; ++i) {
+            if (i % 3 != 2) lines += starLink(pos[i], pos[i+1], (strength[i] + strength[i+1]) * 0.5, px);
+            if (i < 6) lines += starLink(pos[i], pos[i+3], (strength[i] + strength[i+3]) * 0.5, px);
+            if (i < 6 && i % 3 != 2) {
+                float diff = distance(pos[i], pos[i+4]) - distance(pos[i+1], pos[i+3]);
+                lines += mix(starLink(pos[i], pos[i+4], (strength[i] + strength[i+4]) * 0.5, px),
+                             starLink(pos[i+1], pos[i+3], (strength[i+1] + strength[i+3]) * 0.5, px),
+                             smoothstep(-0.08, 0.08, diff));
+            }
+        }
+        col += mix(blue, float3(1), 0.55) * lines;
+        // Kicks launch short meteor trails at different heights.
+        for (int i = 0; i < 4; ++i) {
+            float age = t - u.drops[i];
+            if (age > 0.8) break;
+            float2 origin = float2(hash(float2(u.drops[i], 12)) * 2.4 - 0.65, hash(float2(u.drops[i], 7)) * 1.6 - 0.35);
+            float2 delta = p - origin + age * float2(1.28, 0.64);
+            float tail = length(delta - float2(1.0, 0.5) * clamp(dot(delta, float2(0.8, 0.4)), 0.0, 0.42));
+            float fade = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.14, 0.8, age));
+            col += amber * fade * (exp(-tail * 360.0 - length(delta) * 7.0) + exp(-length(delta) * 84.0));
+        }
+        return col;
+    }
+
     float3 draw(float scene, float2 p) {
         if (scene < 0.5) return grooves(p);
         if (scene < 1.5) return ridges(p);
         if (scene < 2.5) return melt(p);
         if (scene < 3.5) return aurora(p);
-        return skyline(p);
+        if (scene < 4.5) return skyline(p);
+        if (scene < 5.5) return orbit(p);
+        if (scene < 6.5) return ink(p);
+        if (scene < 7.5) return cathedral(p);
+        return constellation(p);
     }
 
     float3 shade(float2 pixel) {

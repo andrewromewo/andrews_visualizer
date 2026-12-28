@@ -7,6 +7,8 @@ private struct Uniforms {
     var motion = SIMD4<Float>.zero
     var scenes = SIMD4<Float>.zero
     var ground = SIMD4<Float>.zero
+    var drops = SIMD4<Float>.zero
+    var currents = SIMD4<Float>.zero
     var accents = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
 }
 
@@ -93,6 +95,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var row = 0.0
     private var spin = 0.0
     private var time = 0.0
+    private var drops = SIMD4<Float>(repeating: -10)
+    private var currents = SIMD4<Float>.zero
     private var lastTick = CACurrentMediaTime()
 
     init(samples: SampleBuffer) throws {
@@ -171,6 +175,11 @@ final class Renderer: NSObject, MTKViewDelegate {
     func advance(by dt: Double) {
         time += dt
         analyzer.update(from: samples, dt: Float(dt))
+        // A kick leaves a short-lived mark. Smooth the currents separately so
+        // transient notes don't yank the whole sheet of ink around.
+        if analyzer.beat == 1 { drops = [Float(time), drops.x, drops.y, drops.z] }
+        let bands = SIMD4(analyzer.treble, analyzer.mid, analyzer.bass, analyzer.beat)
+        currents += (bands - currents) * Float(1 - exp(-dt * 2.4))
         if directing && isPlaying {
             let activity = analyzer.bass * 0.4 + analyzer.mid * 0.4 + analyzer.treble * 0.2
             if let next = director.update(scene: scene, dt: dt, loudnessDB: analyzer.loudnessDB,
@@ -203,6 +212,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.motion = [Float(row), Float(spin.truncatingRemainder(dividingBy: 2 * .pi)), 0, Float.random(in: 0..<100)]
         u.scenes = [Float(scene.rawValue), 0, artMix, oldArt == nil ? 0 : 1]
         u.ground = SIMD4(palette.ground, energy)
+        u.drops = drops
+        u.currents = currents
         let now = CACurrentMediaTime()
         waves.removeAll { now - $0.start > Self.waveLife }
         var wavePoints = [SIMD4<Float>](repeating: .zero, count: Self.waveLimit)
