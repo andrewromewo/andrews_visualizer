@@ -268,7 +268,7 @@ struct Scene {
         float reach = floor(9.4 * pow(max(1.0 - pow(max(t, 0.0), 3.4), 0.0), 0.55));
         if (y > top || abs(x) > reach) return col;
         float3 glass = mix(float3(0.30, 0.36, 0.56), night, 0.35);
-        float3 face = glass * (x < 0.0 ? 1.0 : 0.72);
+        float3 face = glass * (x > 0.0 ? 1.0 : 0.72);
         if (y >= crown) {
             float v = heardSoft(0.08 + 0.8 * (x + reach) / max(2.0 * reach, 1.0), u.motion.x - (top - y) * 1.5);
             float shimmer = noise(float2(x * 0.35, y * 0.3 - u.view.z * 0.8));
@@ -283,7 +283,7 @@ struct Scene {
                 face += gold * smoothstep(0.62, 0.95, pane + 0.5 * v) * (0.45 + 0.5 * v);
             }
         }
-        if (x == -reach) face = mix(face, gold, 0.6);           // edge facing the sun
+        if (x == reach) face = mix(face, gold, 0.6);           // edge facing the sun
         return face;
     }
 
@@ -314,12 +314,12 @@ struct Scene {
             col = mix(dusk, gold + 0.18, saturate((y - 53.0) / 60.0));
         }
 
-        // The bridge crosses open water on the left; the city starts at the shore.
+        // Looking west from the bay: downtown on the left, the bridge on the right.
         float halfWidth = 90.0 * u.view.x / u.view.y;
-        float bridge = -floor(halfWidth * 0.62);
-        float shore = bridge + 49.0;
-        float tower = floor(halfWidth * 0.40);
-        if (x < shore + 14.0) col = goldenGate(col, x - bridge, y, night, dusk, gold);
+        float bridge = floor(halfWidth * 0.62);
+        float shore = bridge - 49.0;
+        float tower = -floor(halfWidth * 0.40);
+        if (x > shore - 14.0) col = goldenGate(col, x - bridge, y, night, dusk, gold);
 
         // Each block listens to a different band. Deeper layers echo earlier notes.
         for (int i = 0; i < 3; i++) {
@@ -329,7 +329,7 @@ struct Scene {
             float block = floor((x + 4.0 + 17.0 * layer) / pitch);
             float local = x + 4.0 + 17.0 * layer - block * pitch;
             float middle = x - local + pitch * 0.5;
-            if (middle < shore + 4.0) continue;
+            if (middle > shore - 4.0) continue;
             float seed = hash(float2(block + 23.0, layer + 5.0));
             float style = hash(float2(block - 9.0, layer + 31.0));
             float band = 0.04 + 0.9 * fract(seed * 8.71);
@@ -358,7 +358,7 @@ struct Scene {
             if (style < 0.33 && (local == 0.0 || y == roof - 1.0))
                 col = light * (0.55 + level);
         }
-        if (y < 3.0 && x >= shore) col = y == 2.0 && fmod(abs(x), 5.0) < 2.0 ? gold : night * 0.4;
+        if (y < 3.0 && x <= shore) col = y == 2.0 && fmod(abs(x), 5.0) < 2.0 ? gold : night * 0.4;
         if (depth > 0.0) {
             col = night * 0.35 + col * (0.22 + 0.7 * chop) * (1.0 - depth * 0.012);
             if (chop > 0.78) col += neon * 0.25;

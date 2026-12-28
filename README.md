@@ -22,7 +22,7 @@ These use the built-in colours. With a song that has artwork, the cover fills th
 
 ![Aurora: curtains of light over a star field](docs/aurora.jpg)
 
-![Skyline: the Golden Gate Bridge, a striped sun and Salesforce Tower reflected in the bay](docs/skyline.png)
+![Skyline: Salesforce Tower on the left, a striped sun, and the Golden Gate Bridge on the right, reflected in the bay](docs/skyline.png)
 
 ## Run it
 
