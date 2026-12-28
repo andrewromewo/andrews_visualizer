@@ -28,7 +28,24 @@ final class NowPlaying {
         refresh()
     }
 
-    func playPause() { send("playpause") }
+    /// Says exactly "play" or "pause" rather than toggling, and reports what happened.
+    func playPause(then report: @escaping (String) -> Void) {
+        queue.async {
+            let result = Self.osascript("""
+            if application "Music" is not running then return "Open Music to play something"
+            tell application "Music"
+                if player state is playing then
+                    pause
+                    return "Paused"
+                end if
+                play
+                return "Playing"
+            end tell
+            """)
+            if result.output.isEmpty { NSLog("Play or pause failed: %@", result.error) }
+            DispatchQueue.main.async { report(result.output.isEmpty ? "Music did not respond" : result.output) }
+        }
+    }
     func next() { send("next track") }
     func previous() { send("back track") }
 

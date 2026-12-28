@@ -237,9 +237,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if renderer.directing { toggleDirector() }
         renderer.show(VisualScene(rawValue: (renderer.scene.rawValue + 1) % VisualScene.allCases.count)!)
     }
-    @objc private func playPause() { music.playPause() }
-    @objc private func nextSong() { music.next() }
-    @objc private func previousSong() { music.previous() }
+    /// Holding a key sends repeats. Acting on them would undo a resume or skip several songs.
+    private var isKeyRepeat: Bool {
+        guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
+        return event.isARepeat
+    }
+    @objc private func playPause() {
+        guard !isKeyRepeat else { return }
+        music.playPause { [weak self] in self?.status($0) }
+    }
+    @objc private func nextSong() { if !isKeyRepeat { music.next() } }
+    @objc private func previousSong() { if !isKeyRepeat { music.previous() } }
 
     // MARK: Development
 
