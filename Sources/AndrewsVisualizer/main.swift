@@ -123,10 +123,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         var notice = ""
         switch music.state {
-        case .notRunning: notice = "Open Music and play something."
-        case .noAccess: notice = "To show song titles and artwork, allow this app to control Music in System Settings > Privacy & Security > Automation."
+        case .notRunning: notice = "Open Music or Spotify and play something."
+        case .noAccess: notice = "To show song titles and artwork, allow this app to control \(music.player.name) in System Settings > Privacy & Security > Automation."
         case .playing where now.timeIntervalSince(playingSince ?? now) > 8 && now.timeIntervalSince(tap.buffer.lastSound) > 8:
-            notice = "Music is playing but no sound is arriving. Allow this app in System Settings > Privacy & Security > Screen & System Audio Recording, and check that Music's volume is up."
+            notice = "\(music.player.name) is playing but no sound is arriving. Allow this app in System Settings > Privacy & Security > Screen & System Audio Recording, and check that its volume is up."
         default: break
         }
         if model.notice != notice { model.notice = notice }

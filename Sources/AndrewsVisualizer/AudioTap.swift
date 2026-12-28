@@ -51,15 +51,15 @@ final class SampleBuffer {
     }
 }
 
-/// Listens to the Music app's own output through a Core Audio process tap.
-/// Reconnects by itself when Music quits, relaunches, or permission is granted late.
+/// Listens to the output of Music and Spotify, and nothing else, through a Core Audio
+/// process tap. Reconnects by itself when they open or quit, or permission is granted late.
 final class AudioTap {
     let buffer = SampleBuffer()
 
     private let control = DispatchQueue(label: "visualizer.tap.control")
     private let io = DispatchQueue(label: "visualizer.tap.io", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
-    private var process = AudioObjectID(kAudioObjectUnknown)
+    private var processes: [AudioObjectID] = []
     private var tap = AudioObjectID(kAudioObjectUnknown)
     private var aggregate = AudioObjectID(kAudioObjectUnknown)
     private var ioProc: AudioDeviceIOProcID?
@@ -86,26 +86,26 @@ final class AudioTap {
     }
 
     private func check() {
-        let current = Self.musicProcess()
-        if current != process { disconnect() }
-        guard current != kAudioObjectUnknown else { return }
+        let current = Self.playerProcesses()
+        if current != processes { disconnect() }
+        guard !current.isEmpty else { return }
 
         // A tap made before permission was granted can stay silent, so remake it.
         if tap != kAudioObjectUnknown,
-           Self.isPlaying(current),
+           current.contains(where: Self.isPlaying),
            Date().timeIntervalSince(buffer.lastSound) > 6,
            Date().timeIntervalSince(connectedAt) > 6 {
             disconnect()
         }
         if tap == kAudioObjectUnknown {
-            process = current
+            processes = current
             connectedAt = Date()
             if !connect(to: current) { disconnect() }
         }
     }
 
-    private func connect(to process: AudioObjectID) -> Bool {
-        let description = CATapDescription(stereoMixdownOfProcesses: [process])
+    private func connect(to processes: [AudioObjectID]) -> Bool {
+        let description = CATapDescription(stereoMixdownOfProcesses: processes)
         description.name = "Andrew's Visualizer"
         description.isPrivate = true
         description.muteBehavior = .unmuted
@@ -149,7 +149,7 @@ final class AudioTap {
         ioProc = nil
         aggregate = AudioObjectID(kAudioObjectUnknown)
         tap = AudioObjectID(kAudioObjectUnknown)
-        process = AudioObjectID(kAudioObjectUnknown)
+        processes = []
     }
 
     /// Averages all channels, whether interleaved or in separate buffers (taps are Float32).
@@ -178,16 +178,26 @@ final class AudioTap {
                                    mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func musicProcess() -> AudioObjectID {
-        guard var pid = NSRunningApplication
-            .runningApplications(withBundleIdentifier: "com.apple.Music").first?.processIdentifier
-        else { return AudioObjectID(kAudioObjectUnknown) }
-        var object = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        var address = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address,
-                                   UInt32(MemoryLayout<pid_t>.size), &pid, &size, &object)
-        return object
+    /// Every process of a supported player that has opened an audio connection.
+    private static func playerProcesses() -> [AudioObjectID] {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var address = address(kAudioHardwarePropertyProcessObjectList)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
+        var all = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &all) == noErr else { return [] }
+        return all.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).filter { process in
+            let id = bundleID(process)
+            return Player.allCases.contains { $0.owns(process: id) }
+        }.sorted()
+    }
+
+    private static func bundleID(_ process: AudioObjectID) -> String {
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var address = address(kAudioProcessPropertyBundleID)
+        guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &value) == noErr else { return "" }
+        return value?.takeRetainedValue() as String? ?? ""
     }
 
     private static func isPlaying(_ process: AudioObjectID) -> Bool {

@@ -2,7 +2,7 @@
 
 # Andrew's Visualizer
 
-A full-screen visualizer for the macOS Music app. It listens to Music's own output (not the microphone, not other apps) and takes its colours from the album artwork.
+A full-screen visualizer for Music and Spotify on the Mac. It follows whichever one is playing, listens only to those two apps (not the microphone, not anything else) and takes its colours from the album artwork.
 
 ![Ridges: glowing lines form a mountain range under a round sun](docs/ridges.jpg)
 
@@ -35,7 +35,9 @@ Needs macOS 14.4 or later and the Xcode Command Line Tools (`xcode-select --inst
 This builds `build/Andrew's Visualizer.app` and opens it. On first launch macOS may ask for two permissions:
 
 - **System audio recording**, to follow the sound. Nothing is recorded or saved.
-- **Control of Music**, for the song title, artwork and playback keys.
+- **Control of Music or Spotify**, for the song title, artwork and playback keys. It asks once for each app you use.
+
+Spotify needs its Mac app, not the web player. Spotify shares album covers as web links, so the visualizer downloads each cover from Spotify. With Music it never goes online.
 
 You can change both later in System Settings > Privacy & Security. The app is signed locally, so macOS may ask again after a rebuild.
 
@@ -62,9 +64,10 @@ Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, low samp
 
 ## How it works
 
-- `AudioTap.swift`: Core Audio process tap on Music
+- `AudioTap.swift`: Core Audio process tap on Music and Spotify
 - `Analyzer.swift`: FFT, log-spaced spectrum, automatic gain, beat detection
 - `Director.swift`: the scene list, and choosing scenes to suit the music
+- `Player.swift`: the supported apps and how they differ
 - `NowPlaying.swift`: song, artwork and playback control through AppleScript
 - `Palette.swift`: picks colours from the cover
 - `Renderer.swift`, `Shaders.swift`: Metal drawing; the last 8.5 seconds of spectrum are kept in a texture that every scene reads

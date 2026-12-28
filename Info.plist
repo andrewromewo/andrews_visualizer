@@ -11,7 +11,7 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAudioCaptureUsageDescription</key><string>Listens to the Music app's sound so the visuals can follow it. Nothing is recorded or saved.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Reads the current song and its artwork from Music, and lets you play, pause and skip.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Listens to the sound from Music or Spotify so the visuals can follow it. Nothing is recorded or saved.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Reads the current song and its artwork from Music or Spotify, and lets you play, pause and skip.</string>
 </dict>
 </plist>

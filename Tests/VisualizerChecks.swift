@@ -42,6 +42,26 @@ struct VisualizerChecks {
         }
         print("Director timing passed")
 
+        typealias Reading = NowPlaying.Reading
+        func pick(_ music: NowPlaying.State?, _ spotify: NowPlaying.State?, current: Player?) -> Player? {
+            let readings = [music.map { Reading(player: .music, state: $0) }, spotify.map { Reading(player: .spotify, state: $0) }]
+            return NowPlaying.choose(from: readings.compactMap { $0 }, current: current)?.player
+        }
+        precondition(pick(nil, nil, current: .music) == nil)
+        precondition(pick(.paused, .playing, current: .music) == .spotify)
+        precondition(pick(.playing, .paused, current: .spotify) == .music)
+        precondition(pick(.playing, .playing, current: .spotify) == .spotify)
+        precondition(pick(.paused, .paused, current: .spotify) == .spotify)
+        precondition(pick(.stopped, .paused, current: nil) == .spotify)
+        precondition(pick(.noAccess, .playing, current: .music) == .spotify)
+        precondition(pick(.paused, nil, current: .spotify) == .music)
+        let song = NowPlaying.parse("playing\u{1F}Song\u{1F}Artist\u{1F}Album\u{1F}https://example.com/a.jpg", error: "", from: .spotify)
+        precondition(song.state == .playing && song.track?.title == "Song" && song.artworkLink == "https://example.com/a.jpg")
+        precondition(NowPlaying.parse("", error: "Not authorized (-1743)", from: .spotify).state == .noAccess)
+        precondition(NowPlaying.download("http://example.com/a.jpg") == nil)
+        precondition(Player.spotify.owns(process: "com.spotify.client.helper") && !Player.music.owns(process: "com.apple.MusicOther"))
+        print("Player choice passed")
+
         let buffer = SampleBuffer()
         buffer.sampleRate = 22050
         buffer.write((0..<4096).map { Float(sin(Double($0) * 0.05)) })
