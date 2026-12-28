@@ -1,0 +1,191 @@
+import MetalKit
+import simd
+
+enum VisualScene: Int, CaseIterable {
+    case grooves, ridges, melt
+    var title: String { ["Grooves", "Ridges", "Melt"][rawValue] }
+
+    /// The heavier scenes draw fewer pixels on large Retina screens to hold 60 fps.
+    private var maxPixels: Double { [6.0e6, 2.3e6, 1.8e6][rawValue] }
+    func drawableSize(for size: CGSize) -> CGSize {
+        let k = min(1, (maxPixels / max(size.width * size.height, 1)).squareRoot())
+        return CGSize(width: max(1, (size.width * k).rounded()), height: max(1, (size.height * k).rounded()))
+    }
+}
+
+private struct Uniforms {
+    var view = SIMD4<Float>.zero
+    var levels = SIMD4<Float>.zero
+    var motion = SIMD4<Float>.zero
+    var scenes = SIMD4<Float>.zero
+    var ground = SIMD4<Float>.zero
+    var accents = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
+}
+
+final class Renderer: NSObject, MTKViewDelegate {
+    static let pixelFormat = MTLPixelFormat.bgra8Unorm
+    private static let rows = 512
+    private static let rowsPerSecond = 60.0
+
+    let device: MTLDevice
+    let analyzer = Analyzer()
+    var isPlaying = false
+    var onFrame: (() -> Void)?
+    private(set) var scene = VisualScene.grooves
+
+    private let samples: SampleBuffer
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+    private let history: MTLTexture
+    private var art: MTLTexture
+    private var hasArt = false
+    private var palette = Palette.standard
+    private var paletteGoal = Palette.standard
+    private var previousScene = VisualScene.grooves
+    private var sceneMix: Float = 1
+    private var row = 0.0
+    private var spin = 0.0
+    private var time = 0.0
+    private var lastTick = CACurrentMediaTime()
+
+    init(samples: SampleBuffer) throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
+            throw NSError(domain: "Visualizer", code: 1, userInfo: [NSLocalizedDescriptionKey: "This Mac has no Metal graphics device."])
+        }
+        self.device = device
+        self.queue = queue
+        self.samples = samples
+
+        let library = try device.makeLibrary(source: shaderSource, options: nil)
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = library.makeFunction(name: "fullscreen")
+        d.fragmentFunction = library.makeFunction(name: "visualizer")
+        d.colorAttachments[0].pixelFormat = Self.pixelFormat
+        pipeline = try device.makeRenderPipelineState(descriptor: d)
+
+        let h = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: Analyzer.bands, height: Self.rows, mipmapped: false)
+        history = device.makeTexture(descriptor: h)!
+        let blank = [Float16](repeating: 0, count: Analyzer.bands * Self.rows * 2)
+        history.replace(region: MTLRegionMake2D(0, 0, Analyzer.bands, Self.rows), mipmapLevel: 0,
+                        withBytes: blank, bytesPerRow: Analyzer.bands * 4)
+        art = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false))!
+        super.init()
+    }
+
+    func show(_ next: VisualScene) {
+        guard next != scene else { return }
+        previousScene = scene
+        scene = next
+        sceneMix = 0
+    }
+
+    func setArtwork(_ image: CGImage?) {
+        guard let image, let texture = makeArtTexture(image) else {
+            hasArt = false
+            paletteGoal = .standard
+            return
+        }
+        art = texture
+        hasArt = true
+        paletteGoal = Palette(artwork: image)
+    }
+
+    private func makeArtTexture(_ image: CGImage) -> MTLTexture? {
+        let n = 512
+        var bytes = [UInt8](repeating: 0, count: n * n * 4)
+        let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .high
+            // Fill the square, cropping covers that are not square.
+            let w = Double(image.width), h = Double(image.height), k = Double(n) / min(w, h)
+            ctx.draw(image, in: CGRect(x: (Double(n) - w * k) / 2, y: (Double(n) - h * k) / 2, width: w * k, height: h * k))
+            return true
+        }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: n, height: n, mipmapped: true)
+        guard drawn, let texture = device.makeTexture(descriptor: d), let commands = queue.makeCommandBuffer(),
+              let blit = commands.makeBlitCommandEncoder() else { return nil }
+        texture.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0, withBytes: bytes, bytesPerRow: n * 4)
+        blit.generateMipmaps(for: texture)
+        blit.endEncoding()
+        commands.commit()
+        return texture
+    }
+
+    private func advance() {
+        let now = CACurrentMediaTime()
+        let dt = min(now - lastTick, 0.1)
+        lastTick = now
+        time += dt
+        analyzer.update(from: samples, dt: Float(dt))
+        if isPlaying { spin += dt * 2 * .pi * (100.0 / 3) / 60 }   // 33 1/3 rpm
+        sceneMix = min(1, sceneMix + Float(dt / 0.7))
+        palette.approach(paletteGoal, amount: 1 - exp(-Float(dt) * 2.5))
+
+        let before = Int(row)
+        row += dt * Self.rowsPerSecond
+        let line = zip(analyzer.spectrum, analyzer.softSpectrum).flatMap { [Float16($0), Float16($1)] }
+        for r in stride(from: before + 1, through: Int(row), by: 1) {
+            history.replace(region: MTLRegionMake2D(0, r % Self.rows, Analyzer.bands, 1), mipmapLevel: 0,
+                            withBytes: line, bytesPerRow: Analyzer.bands * 4)
+        }
+        // Wrap where every pattern repeats, so Float precision holds during long sessions.
+        if row >= 196_608 { row -= 196_608 }
+    }
+
+    private func encode(_ pass: MTLRenderPassDescriptor, size: CGSize, into commands: MTLCommandBuffer) {
+        var u = Uniforms()
+        u.view = [Float(size.width), Float(size.height), Float(time), hasArt ? 1 : 0]
+        u.levels = [analyzer.bass, analyzer.mid, analyzer.treble, analyzer.beat]
+        u.motion = [Float(row), Float(spin.truncatingRemainder(dividingBy: 2 * .pi)), sceneMix, Float.random(in: 0..<100)]
+        u.scenes = [Float(previousScene.rawValue), Float(scene.rawValue), 0, 0]
+        u.ground = SIMD4(palette.ground, 1)
+        u.accents = (SIMD4(palette.accents[0], 1), SIMD4(palette.accents[1], 1), SIMD4(palette.accents[2], 1))
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.setFragmentTexture(history, index: 0)
+        encoder.setFragmentTexture(art, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+    func draw(in view: MTKView) {
+        advance()
+        onFrame?()
+        let size = scene.drawableSize(for: view.convertToBacking(view.bounds).size)
+        if view.drawableSize != size { view.drawableSize = size }
+        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+              let commands = queue.makeCommandBuffer() else { return }
+        encode(pass, size: view.drawableSize, into: commands)
+        commands.present(drawable)
+        commands.commit()
+    }
+
+    /// Renders the current moment off screen. Returns the image and GPU time in seconds.
+    func snapshot(size: CGSize) -> (CGImage, Double)? {
+        let width = Int(size.width), height = Int(size.height)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixelFormat, width: width, height: height, mipmapped: false)
+        d.usage = .renderTarget
+        d.storageMode = .shared
+        guard let target = device.makeTexture(descriptor: d), let commands = queue.makeCommandBuffer() else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        encode(pass, size: CGSize(width: width, height: height), into: commands)
+        commands.commit()
+        commands.waitUntilCompleted()
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        target.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+        return (image, commands.gpuEndTime - commands.gpuStartTime)
+    }
+}
