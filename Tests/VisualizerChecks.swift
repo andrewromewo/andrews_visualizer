@@ -1,5 +1,14 @@
 import AppKit
 
+/// Stops with a message and an error code. A crash would make macOS show a report window.
+func fail(_ message: String, file: String = #fileID, line: Int = #line) -> Never {
+    print("FAILED \(file):\(line) \(message)")
+    exit(1)
+}
+func require(_ condition: Bool, _ message: String = "", file: String = #fileID, line: Int = #line) {
+    if !condition { fail(message, file: file, line: line) }
+}
+
 @main
 struct VisualizerChecks {
     // Compare the last frame before a rapid second selection with the first
@@ -8,7 +17,7 @@ struct VisualizerChecks {
         let renderer = try Renderer(samples: SampleBuffer())
         func frame(_ size: CGSize) -> Data {
             guard let (image, _) = renderer.snapshot(size: size),
-                  let data = image.dataProvider?.data else { fatalError("Fade render failed") }
+                  let data = image.dataProvider?.data else { fail("Fade render failed") }
             return data as Data
         }
         let small = CGSize(width: 160, height: 100)
@@ -21,7 +30,7 @@ struct VisualizerChecks {
                 let before = frame(small)
                 renderer.show(scenes[(to.rawValue + 1) % scenes.count])
                 let after = frame(small)
-                precondition(zip(before, after).allSatisfy { abs(Int($0) - Int($1)) <= 4 })
+                require(zip(before, after).allSatisfy { abs(Int($0) - Int($1)) <= 4 })
             }
         }
         // Exercise the mixed-resolution path and the return to direct drawing.
@@ -37,7 +46,7 @@ struct VisualizerChecks {
         let melt = frame(retina)
         for i in stride(from: 0, to: middle.count, by: 137) {
             let expected = (Int(grooves[i]) + Int(melt[i])) / 2
-            precondition(abs(Int(middle[i]) - expected) <= 4)
+            require(abs(Int(middle[i]) - expected) <= 4)
         }
         print("Scene transitions passed")
     }
@@ -59,15 +68,17 @@ struct VisualizerChecks {
             silent.show(scene, animated: false)
             guard let a = active.snapshot(size: size)?.0.dataProvider?.data,
                   let b = silent.snapshot(size: size)?.0.dataProvider?.data else {
-                fatalError("Could not render audio comparison")
+                fail("Could not render audio comparison")
             }
             let changes = zip(a as Data, b as Data).filter { abs(Int($0) - Int($1)) > 5 }
-            precondition(changes.count > 500, "Missing audio response in \(scene.title)")
+            require(changes.count > 500, "Missing audio response in \(scene.title)")
         }
         print("Orbit, Ink, Cathedral and Constellation audio response passed")
     }
 
-    static func main() throws {
+    @MainActor static func main() throws {
+        KeyboardChecks.run()
+
         var director = Director()
         var scene = VisualScene.grooves
         func play(_ frames: Int, _ db: Float, _ activity: Float, beat: Float = 0) {
@@ -79,17 +90,17 @@ struct VisualizerChecks {
             }
         }
         play(3600, -120, 0)
-        precondition(scene == .grooves)
+        require(scene == .grooves)
         play(390, -40, 0.05)
-        precondition(scene == .aurora)
+        require(scene == .aurora)
         play(600, -20, 0.85)
-        precondition(scene == .aurora)
+        require(scene == .aurora)
         play(345, -20, 0.85)   // a new pick is ready, but waits for a kick
-        precondition(scene == .aurora)
+        require(scene == .aurora)
         play(1, -20, 0.85, beat: 1)
-        precondition(scene == .melt)
+        require(scene == .melt)
         play(2700, -20, 0.85)
-        precondition(scene != .melt)
+        require(scene != .melt)
         // Ordinary songs swing around a modest level. Whatever that level is,
         // every scene should get a turn and none should take over.
         for level: Float in [0.08, 0.18, 0.35, 0.6] {
@@ -103,7 +114,7 @@ struct VisualizerChecks {
                 seconds[scene.rawValue] += 1.0 / 60
             }
             print("Level", level, "seconds per scene", seconds.map { Int($0) })
-            precondition(seconds.allSatisfy { $0 > 30 && $0 < 200 })
+            require(seconds.allSatisfy { $0 > 30 && $0 < 200 })
         }
         print("Director timing passed")
         try checkFades()
@@ -114,7 +125,7 @@ struct VisualizerChecks {
         buffer.write((0..<4096).map { Float(sin(Double($0) * 0.05)) })
         let renderer = try Renderer(samples: buffer)
         renderer.analyzer.update(from: buffer, dt: 1 / 60)
-        precondition(renderer.analyzer.spectrum.allSatisfy { $0.isFinite })
+        require(renderer.analyzer.spectrum.allSatisfy { $0.isFinite })
         renderer.ripples = true
         func sweep() {
             for i in 0..<50 {
@@ -126,7 +137,7 @@ struct VisualizerChecks {
             renderer.show(s, animated: false)
             sweep()
             guard let (image, seconds) = renderer.snapshot(size: CGSize(width: 1152, height: 720)) else {
-                fatalError("Snapshot failed")
+                fail("Snapshot failed")
             }
             if s == .skyline, let path = CommandLine.arguments.dropFirst().first {
                 try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
