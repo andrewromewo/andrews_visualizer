@@ -221,7 +221,73 @@ struct Scene {
         return col;
     }
 
-    // 5. Pixel waterfront. Reflect the same city coordinates across the quay.
+    // The Golden Gate, centred on x = 0, with the Marin hills behind it.
+    // Every suspender cable is a note: low in the middle, high at the ends.
+    float3 goldenGate(float3 col, float x, float y, float3 night, float3 dusk, float3 gold) {
+        const float towers = 31.0, top = 78.0, deck = 19.0;
+        float3 orange = float3(1.0, 0.34, 0.13);
+        float ax = abs(x);
+
+        float farHill = floor(27.0 + 9.0 * sin(x * 0.045 + 2.2) + 4.0 * sin(x * 0.13));
+        float nearHill = floor(15.0 + 8.0 * sin(x * 0.06 + 4.4) + 2.0 * sin(x * 0.21));
+        if (y < farHill) col = mix(night, dusk, 0.30);
+        if (y < nearHill) col = mix(night, dusk, 0.12) * 0.8;
+
+        // Main cable: a parabola between the towers, falling to the deck outside them.
+        float cable = ax <= towers ? deck + 5.0 + (top - deck - 7.0) * (ax / towers) * (ax / towers)
+                                   : top - 2.0 - (ax - towers) * 1.75;
+        cable = floor(cable);
+        float note = heardSoft(0.05 + 0.85 * saturate(ax / 60.0), u.motion.x - 1.0);
+        if (y > deck && y < cable && fmod(ax, 4.0) == 1.0)
+            col = mix(col, mix(orange, gold, note), 0.30 + 0.70 * note);
+        float steep = ax <= towers ? floor(ax * 0.11) : 1.0;
+        if (y > deck && y <= cable && y >= cable - steep) col = orange;
+        if (y == cable && fmod(ax, 4.0) == 1.0) col = mix(orange, gold + 0.2, 0.35 + 0.65 * note);
+
+        if (y <= deck && y > deck - 4.0) {                     // roadway and its truss
+            col = y == deck ? orange : (y == deck - 3.0 || fmod(x + 400.0, 3.0) == 0.0 ? orange * 0.55 : col * 0.6);
+        }
+        if (y == deck + 1.0 && fmod(ax, 6.0) == 0.0) col = gold * (0.7 + 0.6 * u.levels.x);
+
+        // Towers: two stepped legs joined by struts.
+        float tx = ax - towers, side = abs(tx);
+        float outer = y > 60.0 ? 3.0 : (y > deck ? 4.0 : 5.0);
+        if (y <= top && side <= outer) {
+            bool leg = side >= outer - 1.0;
+            bool strut = y > top - 4.0 || (y > deck && fmod(top - y, 15.0) < 3.0) || (y < 5.0);
+            if (leg || strut) col = orange * (x * tx > 0.0 ? 0.68 : 1.0);
+        }
+        if (side == 0.0 && y == top + 1.0) col = float3(1.0, 0.25, 0.2) * (0.7 + 0.8 * u.levels.w);
+        return col;
+    }
+
+    // Salesforce Tower, centred on x = 0: a rounded taper with a video crown.
+    float3 salesforceTower(float3 col, float x, float y, float3 night, float3 dusk, float3 gold) {
+        const float top = 116.0, crown = 97.0;
+        float t = y / (top + 3.0);
+        float reach = floor(9.4 * pow(max(1.0 - pow(max(t, 0.0), 3.4), 0.0), 0.55));
+        if (y > top || abs(x) > reach) return col;
+        float3 glass = mix(float3(0.30, 0.36, 0.56), night, 0.35);
+        float3 face = glass * (x < 0.0 ? 1.0 : 0.72);
+        if (y >= crown) {
+            float v = heardSoft(0.08 + 0.8 * (x + reach) / max(2.0 * reach, 1.0), u.motion.x - (top - y) * 1.5);
+            float shimmer = noise(float2(x * 0.35, y * 0.3 - u.view.z * 0.8));
+            face = mix(face, tint(shimmer * 0.7 + (y - crown) / 40.0) + 0.15, 0.40 + 0.60 * v);
+            if (x == 0.0 && y > crown + 6.0) face *= 0.35;     // the notch in the crown
+            if (y == crown) face = glass * 0.4;
+        } else {
+            if (fmod(y, 3.0) == 0.0) face *= 0.62;             // sunshades
+            else if (abs(x) < reach && fmod(x + 30.0, 3.0) != 0.0) {
+                float pane = hash(float2(floor((x + 30.0) / 3.0) + 71.0, floor(y / 3.0)));
+                float v = heardSoft(0.1 + 0.7 * pane, u.motion.x - 1.0);
+                face += gold * smoothstep(0.62, 0.95, pane + 0.5 * v) * (0.45 + 0.5 * v);
+            }
+        }
+        if (x == -reach) face = mix(face, gold, 0.6);           // edge facing the sun
+        return face;
+    }
+
+    // 5. San Francisco in pixels. Reflect the same city coordinates across the quay.
     float3 skyline(float2 p) {
         float2 grid = floor(p * 90.0) + float2(0, 52);
         float t = u.view.z;
@@ -248,12 +314,22 @@ struct Scene {
             col = mix(dusk, gold + 0.18, saturate((y - 53.0) / 60.0));
         }
 
+        // The bridge crosses open water on the left; the city starts at the shore.
+        float halfWidth = 90.0 * u.view.x / u.view.y;
+        float bridge = -floor(halfWidth * 0.62);
+        float shore = bridge + 49.0;
+        float tower = floor(halfWidth * 0.40);
+        if (x < shore + 14.0) col = goldenGate(col, x - bridge, y, night, dusk, gold);
+
         // Each block listens to a different band. Deeper layers echo earlier notes.
         for (int i = 0; i < 3; i++) {
+            if (i == 2) col = salesforceTower(col, x - tower, y, night, dusk, gold);
             float layer = float(i);
             float pitch = 9.0 + layer * 5.0;
             float block = floor((x + 4.0 + 17.0 * layer) / pitch);
             float local = x + 4.0 + 17.0 * layer - block * pitch;
+            float middle = x - local + pitch * 0.5;
+            if (middle < shore + 4.0) continue;
             float seed = hash(float2(block + 23.0, layer + 5.0));
             float style = hash(float2(block - 9.0, layer + 31.0));
             float band = 0.04 + 0.9 * fract(seed * 8.71);
@@ -261,6 +337,7 @@ struct Scene {
             float rise = smoothstep(13.0, 68.0, abs(block * pitch - 4.0 - 17.0 * layer));
             float roof = floor(14.0 + (0.48 + rise * 0.52) *
                 (seed * (i == 1 ? 72.0 : 42.0) + 12.0 * level) - 4.0 * layer);
+            if (abs(middle - tower) < 24.0) roof = min(roof, i == 2 ? 30.0 : 58.0);   // room for the tower
             float width = pitch - 1.0 - floor(style * 4.0);
             float center = floor(width * 0.5);
             float side = abs(local - center);
@@ -281,7 +358,7 @@ struct Scene {
             if (style < 0.33 && (local == 0.0 || y == roof - 1.0))
                 col = light * (0.55 + level);
         }
-        if (y < 3.0) col = y == 2.0 && fmod(abs(x), 5.0) < 2.0 ? gold : night * 0.4;
+        if (y < 3.0 && x >= shore) col = y == 2.0 && fmod(abs(x), 5.0) < 2.0 ? gold : night * 0.4;
         if (depth > 0.0) {
             col = night * 0.35 + col * (0.22 + 0.7 * chop) * (1.0 - depth * 0.012);
             if (chop > 0.78) col += neon * 0.25;

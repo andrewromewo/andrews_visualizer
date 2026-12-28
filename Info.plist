@@ -3,6 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>AndrewsVisualizer</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>com.andrewromewo.visualizer</string>
   <key>CFBundleName</key><string>Andrew's Visualizer</string>
   <key>CFBundlePackageType</key><string>APPL</string>

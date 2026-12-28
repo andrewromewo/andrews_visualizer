@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="App icon: a dancer in front of a striped sun">
+
 # Andrew's Visualizer
 
 A full-screen visualizer for the macOS Music app. It listens to Music's own output (not the microphone, not other apps) and takes its colours from the album artwork.
@@ -16,11 +18,11 @@ These use the built-in colours. With a song that has artwork, the cover fills th
 2. **Ridges**: the song as a mountain range, receding under an album-cover sun.
 3. **Melt**: the cover turned to liquid, pushed by the bass.
 4. **Aurora** casts curtains of light across a star field using the last few seconds of sound.
-5. **Skyline** lights up a pixel city at sunset. Different frequency bands lift the rooftops and light the windows. Bass stirs the water and kicks flash the rooftop beacons.
+5. **Skyline** is San Francisco at sunset, in pixels. Notes light the Golden Gate Bridge's cables, the crown of Salesforce Tower and the windows downtown. Bass stirs the bay and kicks flash the beacons.
 
 ![Aurora: curtains of light over a star field](docs/aurora.jpg)
 
-![Skyline with a striped sun, pixel towers and waterfront reflections](docs/skyline.png)
+![Skyline: the Golden Gate Bridge, a striped sun and Salesforce Tower reflected in the bay](docs/skyline.png)
 
 ## Run it
 
@@ -66,6 +68,8 @@ Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, low samp
 - `NowPlaying.swift`: song, artwork and playback control through AppleScript
 - `Palette.swift`: picks colours from the cover
 - `Renderer.swift`, `Shaders.swift`: Metal drawing; the last 8.5 seconds of spectrum are kept in a texture that every scene reads
+
+The app icon is drawn by `Icon/make-icon.swift`; run `Icon/make-icon.sh` to rebuild it.
 
 To save a picture of each scene and check GPU time:
 
