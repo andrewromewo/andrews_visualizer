@@ -11,6 +11,7 @@ enum GardenChecks {
         checkLight()
         checkMotionAndCamera()
         try checkSongChanges()
+        try checkFailures()
         try checkPictures()
         if let folder = ProcessInfo.processInfo.environment["GARDEN_SHOTS"] {
             try GardenFixture.save(try Renderer(samples: SampleBuffer()), to: URL(fileURLWithPath: folder))
@@ -29,14 +30,15 @@ enum GardenChecks {
         require(near(clock.progress(at: 500), 0.35), "A pause should freeze growth")
         clock.setPlaying(true, at: 500)
         require(near(clock.progress(at: 510), 0.4), "Paused time should not count")
-        clock.observe(PlaybackTiming(position: 180, duration: 200, observedAt: 510))
+        require(!clock.observe(PlaybackTiming(position: 180, duration: 200, observedAt: 510)))
         require(near(clock.progress(at: 510), 0.9), "Seeking forward")
-        clock.observe(PlaybackTiming(position: 20, duration: 200, observedAt: 511))
+        require(!clock.observe(PlaybackTiming(position: 100, duration: 200, observedAt: 510)), "An ordinary seek is not a repeat")
+        require(!clock.observe(PlaybackTiming(position: 20, duration: 200, observedAt: 511)), "Nor is a seek from the middle")
         require(near(clock.progress(at: 511), 0.1), "Seeking back")
         clock.observe(PlaybackTiming(position: 190, duration: 200, observedAt: 400))
         require(near(clock.progress(at: 511), 0.1), "An older reading should be ignored")
         require(near(clock.progress(at: 9999), 1), "Growth should stop at the end of the song")
-        clock.observe(PlaybackTiming(position: 0, duration: 200, observedAt: 9999))
+        require(clock.observe(PlaybackTiming(position: 0, duration: 200, observedAt: 9999)), "Going from the end to the start is a repeat")
         require(near(clock.progress(at: 9999), 0), "A repeat should start again")
         clock.observe(PlaybackTiming(position: nil, duration: nil, observedAt: 10000))
         require(near(clock.progress(at: 10009), 0.05), "A reading without details should keep the known timing")
@@ -102,6 +104,11 @@ enum GardenChecks {
         require(Track(title: "U", artist: "A", album: "B").filled(from: known).genre.isEmpty, "Details must not leak into the next song")
         require(!Track(title: "T", artist: "A", album: "B", id: "2").isSameSong(as: known))
         require(!Track(title: "U", artist: "C", album: "D", id: "1").isSameSong(as: known), "A stream can keep its identifier between songs")
+        require(Track(title: "T", id: "1").filled(from: known) == known, "Artist and album should be kept too")
+        let named = Track(title: "Intro", artist: "A", id: "1")
+        require(NowPlaying.confirms("Intro\u{1F}1", named) && NowPlaying.confirms("Intro\u{1F}", named), "The right cover should be accepted")
+        require(!NowPlaying.confirms("Intro\u{1F}2", named), "Another song with the same title should not lend its cover")
+        require(!NowPlaying.confirms("Outro\u{1F}1", named) && !NowPlaying.confirms("", named), "An unconfirmed cover should be dropped")
         print("Player replies passed")
     }
 
@@ -237,16 +244,36 @@ enum GardenChecks {
         time(40, bare)
         garden.finishWork()
         run(4)
+        // They lead to the world a replay with all the details gives, and keep the growth.
         var known = bare
-        known.id = "77"
-        garden.setSong(known)
-        run(0.2)
-        require(shows(bare, 0.4) && garden.mistiness == 0, "A late identifier should keep the world")
-        known.genre = "Metal"
-        garden.setSong(known)
+        for detail in [{ $0.id = "77" }, { $0.albumArtist = "Various" }, { $0.genre = "Metal" }] as [(inout Track) -> Void] {
+            detail(&known)
+            garden.setSong(known)
+            garden.finishWork()
+            run(4)
+            require(shows(known, 0.4) && garden.mistiness == 0, "A late detail should complete the world and keep the growth")
+            garden.setSong(bare)
+            run(0.5)
+            require(shows(known, 0.4) && garden.mistiness == 0, "A thinner reading should change nothing")
+        }
+        garden.setSong(songs[0])
         garden.finishWork()
         run(4)
-        require(garden.shown?.identity.genre == .metal && abs(garden.shown!.progress - 0.4) < 0.02, "A late genre should change the world and keep the growth")
+        garden.setSong(known)
+        garden.finishWork()
+        time(40, known)
+        run(4)
+        require(shows(known, 0.4), "A replay should bring back the completed world")
+
+        // Repeat: the mature garden stays put until the mist hides it.
+        time(97, known)
+        run(3)
+        require(shows(known, 0.97) && garden.mistiness == 0, "A seek should not raise the mist")
+        time(1, known)
+        run(0.5)
+        require(shows(known, 0.97) && garden.mistiness > 0, "A repeat should close the mist first")
+        run(3)
+        require(shows(known, 0.01) && garden.mistiness == 0, "Then the song should start over")
 
         renderer.directing = true
         renderer.isPlaying = true
@@ -257,6 +284,42 @@ enum GardenChecks {
         run(1.5)
         require(garden.weight == 0 && garden.worldCount == 0, "Leaving should release the worlds")
         print("Garden song changes passed")
+    }
+
+    private static func checkFailures() throws {
+        let size = CGSize(width: 160, height: 100), song = GardenFixture.song("Jazz"), next = GardenFixture.song("Rock")
+        let broken = NSError(domain: "Test", code: 1)
+        func lit(_ r: Renderer) -> Bool {   // the scene shows, not a black frame
+            guard let data = r.snapshot(size: size)?.0.dataProvider?.data else { fail("Nothing was drawn") }
+            return (data as Data).filter { $0 > 40 && $0 < 255 }.count > 500
+        }
+        for (fault, open) in [(.setup(broken), false), (.world, false), (.world, true), (.drawing, true)] as [(Garden.Failure, Bool)] {
+            let renderer = try Renderer(samples: SampleBuffer()), garden = renderer.garden
+            renderer.show(.aurora, animated: false)
+            var reports = 0
+            garden.onFailure = { _ in reports += 1 }
+            if open { GardenFixture.pose(renderer, song, progress: 0.5) } else { garden.setSong(song) }
+            garden.fault = fault
+            if open { garden.setSong(next) } else { garden.open() }
+            for _ in 0..<90 {
+                garden.finishWork()
+                require(lit(renderer), "\(fault) should never leave the picture black")
+                renderer.advance(by: 1.0 / 60)
+            }
+            require(reports == 1 && !garden.isOpen && garden.weight == 0 && garden.worldCount == 0, "\(fault) should close the garden once, got \(reports)")
+            garden.fault = nil
+            garden.open()
+            garden.finishWork()
+            for _ in 0..<60 { renderer.advance(by: 1.0 / 60) }
+            require(garden.weight == 1 && reports == 1, "The garden should open again once the fault is gone")
+        }
+        let renderer = try Renderer(samples: SampleBuffer())
+        renderer.garden.open()
+        renderer.garden.finishWork()
+        renderer.garden.close()
+        renderer.advance(by: 1.0 / 60)
+        require(renderer.garden.worldCount == 0 && renderer.garden.weight == 0, "Leaving before it opens should show nothing")
+        print("Garden failures passed")
     }
 
     private static func checkPictures() throws {

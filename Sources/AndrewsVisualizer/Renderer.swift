@@ -244,7 +244,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     // the final composite is tied to the window's drawable.
     private func encode(_ pass: MTLRenderPassDescriptor, size: CGSize, into commands: MTLCommandBuffer) -> Bool {
         // Skip contributions that round to zero in the 8-bit output.
-        let covered = garden.weight
+        // The garden goes first. If it cannot be drawn, this frame shows the scenes instead.
+        let planted = garden.weight > 0 && garden.encode(into: commands, size: size, palette: palette)
+        if garden.weight > 0 && !planted { garden.drawingFailed() }
+        let covered = planted ? garden.weight : 0
         let active = VisualScene.allCases.filter { fade.weights[$0.rawValue] * (1 - covered) >= 0.5 / 255 }
         for layer in targets.keys where !active.contains(layer) { targets[layer] = nil }
         if covered == 0, let only = active.first, active.count == 1, only.drawableSize(for: size) == size {
@@ -268,7 +271,6 @@ final class Renderer: NSObject, MTKViewDelegate {
             offscreen.colorAttachments[0].storeAction = .store
             guard encodeScene(layer, pass: offscreen, size: resolution, into: commands) else { return false }
         }
-        let planted = covered > 0 && garden.encode(into: commands, size: size, palette: palette)
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
@@ -299,6 +301,9 @@ final class Renderer: NSObject, MTKViewDelegate {
               let commands = queue.makeCommandBuffer() else { return }
         let actual = CGSize(width: drawable.texture.width, height: drawable.texture.height)
         guard encode(pass, size: actual, into: commands) else { return }
+        if garden.weight > 0 {   // the graphics chip can also give up later, for example out of memory
+            commands.addCompletedHandler { [garden] in if $0.status == .error { garden.drawingFailed() } }
+        }
         commands.present(drawable)
         commands.commit()
     }

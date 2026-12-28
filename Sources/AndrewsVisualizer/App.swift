@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         renderer.garden.onFailure = { [weak self] error in
             NSLog("Garden Mode failed: %@", String(describing: error))
             self?.leaveGarden()
-            self?.status("Garden could not start")
+            self?.status("Garden is unavailable right now")
         }
         if GardenFixture.startIfAsked(self) { return }
         if !isTest {

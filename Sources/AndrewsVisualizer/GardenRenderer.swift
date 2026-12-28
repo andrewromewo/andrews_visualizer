@@ -157,8 +157,12 @@ final class Garden {
         var latest = 0
         var stage: Stage?
         var tools: Tools?
-        var error: Error?
+        var failure: Failure?
     }
+
+    enum Failure: Error { case setup(Error), world, drawing }
+    /// For checks: pretend that one step fails.
+    var fault: Failure?
 
     private let device: MTLDevice
     private let output: MTLPixelFormat
@@ -170,10 +174,12 @@ final class Garden {
     private var targets: (color: MTLTexture, samples: MTLTexture, depth: MTLTexture)?
 
     private(set) var isOpen = false
-    /// Called if the graphics could not be set up.
+    /// Called after the garden has closed itself because something could not be made or drawn.
     var onFailure: ((Error) -> Void)?
     private var opacity = 0.0
     private var mist = 0.0
+    /// Close the mist and reopen on the same world, when a song starts over.
+    private var renewing = false
     private var mistColors = (top: Vec3(0.5, 0.6, 0.7), low: Vec3(0.9, 0.85, 0.8))
     private var time = 0.0
 
@@ -204,27 +210,36 @@ final class Garden {
         isOpen = true
         prepare()
     }
-    func close() { isOpen = false }
+    func close() {
+        isOpen = false
+        if opacity == 0 { release() }
+    }
 
     /// Called for a new song and for corrections to the current one.
     func setSong(_ next: Track, at now: Double = CACurrentMediaTime()) {
         let same = next.isSameSong(as: song)
-        // A genre that arrives late is worth a new world. Other corrections are not.
-        let learned = same && GardenGenre(label: song.genre) == nil && GardenGenre(label: next.genre) != nil
-        song = next
-        if !same { clock.reset(at: now) }
+        song = next.filled(from: song)
+        if !same {
+            clock.reset(at: now)
+            renewing = true
+        }
         if let w = waiting, w.song.isSameSong(as: next) {
             clock.observe(w.timing)
             waiting = nil
         }
-        guard !same || learned else { return }
-        identity = GardenIdentity(next)
+        // The world always follows from the fullest details known. If some arrive late it is
+        // rebuilt with the same growth, so a replay that has them from the start looks the same.
+        // `filled` only ever adds details, so a thinner reading cannot undo this.
+        let complete = GardenIdentity(song)
+        guard complete != identity else { return }
+        identity = complete
         if isOpen { prepare() }
     }
 
     /// A reading for a song that has not been announced yet waits for it.
     func observe(_ timing: PlaybackTiming, of track: Track) {
-        if track.isSameSong(as: song) { clock.observe(timing) } else { waiting = (track, timing) }
+        guard track.isSameSong(as: song) else { return waiting = (track, timing) }
+        if clock.observe(timing) { renewing = true }
     }
 
     func gust() { motion.gust() }
@@ -238,52 +253,69 @@ final class Garden {
         let number = mailbox.withLockUnchecked { box -> Int in
             box.latest += 1
             box.stage = nil
+            box.failure = nil
             return box.latest
         }
         guard current?.world.identity != wanted, incoming == nil else { return }
         let needsTools = tools == nil
-        workshop.async { [device, output, mailbox] in
+        workshop.async { [device, output, mailbox, fault] in
             func superseded() -> Bool { mailbox.withLockUnchecked { $0.latest != number } }
             if needsTools, mailbox.withLockUnchecked({ $0.tools == nil }) {
                 do {
+                    if case .setup(let error)? = fault { throw error }
                     let made = try Tools(device: device, output: output)
                     mailbox.withLockUnchecked { $0.tools = made }
                 } catch {
-                    mailbox.withLockUnchecked { $0.error = error }
+                    mailbox.withLockUnchecked { $0.failure = .setup(error) }
                     return
                 }
             }
             guard !superseded() else { return }
-            let stage = Stage(GardenWorld(wanted), device: device)
-            mailbox.withLockUnchecked { if $0.latest == number { $0.stage = stage } }
+            var stage = Stage(GardenWorld(wanted), device: device)
+            if case .world? = fault { stage = nil }
+            mailbox.withLockUnchecked {
+                guard $0.latest == number else { return }
+                $0.stage = stage
+                if stage == nil { $0.failure = .world }
+            }
         }
     }
 
     private func collect() {
-        let (stage, made, error) = mailbox.withLockUnchecked { box -> (Stage?, Tools?, Error?) in
-            defer { box.stage = nil; box.error = nil }
-            return (box.stage, box.tools, box.error)
+        let (stage, made, failure) = mailbox.withLockUnchecked { box -> (Stage?, Tools?, Failure?) in
+            defer { box.stage = nil; box.failure = nil }
+            return (box.stage, box.tools, box.failure)
         }
         if let made { tools = made }
         if let stage, stage.world.identity == identity { incoming = stage }
-        if let error { onFailure?(error) }
+        if let failure {
+            // The world on screen can still fade out, unless drawing is what failed.
+            if case .drawing = failure { opacity = 0 }
+            close()
+            onFailure?(failure)
+        }
     }
+
+    /// The scenes take over at once, and the garden closes on the next frame. Safe from any thread.
+    func drawingFailed() { mailbox.withLockUnchecked { $0.failure = .drawing } }
 
     func advance(by dt: Double, at now: Double = CACurrentMediaTime(), playing: Bool, analyzer: Analyzer) {
         clock.setPlaying(playing, at: now)
         guard isOpen || opacity > 0 else { return }
         time += dt
         collect()
+        guard isOpen || opacity > 0 else { return }
         motion.advance(by: dt, bass: analyzer.bass, mid: analyzer.mid, treble: analyzer.treble, beat: analyzer.beat)
         camera.advance(by: dt)
 
         let goal = Float(clock.progress(at: now))
-        if let stage = current, stage.world.identity != identity {
+        if let stage = current, renewing || stage.world.identity != identity {
             // The old world keeps its last look while the mist closes over it.
             mist = min(1, mist + dt / 1.1)
-            if mist == 1, let next = incoming {
+            if mist == 1, let next = stage.world.identity == identity ? stage : incoming {
                 next.progress = goal
                 (current, incoming) = (next, nil)
+                renewing = false
                 bursts = bursts.map { _ in [0, 0, 0, -1] }
             }
         } else if let stage = current {
@@ -292,7 +324,7 @@ final class Garden {
             stage.progress += (goal - stage.progress) * Float(1 - exp(-dt * 4))
         } else if let next = incoming, tools != nil {
             next.progress = goal
-            (current, incoming, mist) = (next, nil, 0)
+            (current, incoming, mist, renewing) = (next, nil, 0, false)
         }
 
         // Nothing appears until the world is ready, so the previous scene stays up until then.
@@ -318,8 +350,8 @@ final class Garden {
     /// Keeps the compiled shaders, which are small, and lets the worlds go.
     private func release() {
         (current, incoming, targets) = (nil, nil, nil)
-        mist = 0
-        mailbox.withLockUnchecked { $0.latest += 1; $0.stage = nil }
+        (mist, renewing) = (0, false)
+        mailbox.withLockUnchecked { $0.latest += 1; $0.stage = nil; $0.failure = nil }
     }
 
     /// For checks and pictures: finish any pending work and skip fades and easing.
@@ -327,6 +359,7 @@ final class Garden {
         workshop.sync {}
         collect()
         if let next = incoming { (current, incoming) = (next, nil) }
+        renewing = false
         (mist, opacity) = (0, isOpen && current != nil ? 1 : 0)
         current?.progress = Float(clock.progress(at: now))
         if let yaw { camera = GardenCamera(yaw: yaw) }
@@ -401,6 +434,7 @@ final class Garden {
 
     /// Draws the world off screen. `composite` then puts it in the final picture.
     func encode(into commands: MTLCommandBuffer, size: CGSize, palette: Palette) -> Bool {
+        if case .drawing? = fault { return false }
         let k = min(1, (Self.maxPixels / max(size.width * size.height, 1)).squareRoot())
         let width = max(1, Int(size.width * k)), height = max(1, Int(size.height * k))
         guard let stage = current, let tools, makeTargets(width, height), let targets else { return false }

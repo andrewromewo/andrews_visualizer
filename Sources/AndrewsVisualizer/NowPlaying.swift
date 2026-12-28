@@ -21,6 +21,8 @@ struct Track: Equatable {
     func filled(from earlier: Track) -> Track {
         guard isSameSong(as: earlier) else { return self }
         var t = self
+        if t.artist.isEmpty { t.artist = earlier.artist }
+        if t.album.isEmpty { t.album = earlier.album }
         if t.albumArtist.isEmpty { t.albumArtist = earlier.albumArtist }
         if t.genre.isEmpty { t.genre = earlier.genre }
         if t.id.isEmpty { t.id = earlier.id }
@@ -179,6 +181,13 @@ final class NowPlaying: PlaybackControls {
         }
     }
 
+    /// Whether a reply of title and identifier still names this song. Different songs can share a title.
+    static func confirms(_ reply: String, _ track: Track) -> Bool {
+        let parts = reply.components(separatedBy: "\u{1F}")
+        guard parts.count == 2, parts[0] == track.title else { return false }
+        return parts[1].isEmpty || track.id.isEmpty || parts[1] == track.id
+    }
+
     /// Nil if there is no cover, or if the song changed while it was being read.
     private static func artwork(of track: Track) -> CGImage? {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("visualizer-art-\(UUID().uuidString)")
@@ -188,9 +197,18 @@ final class NowPlaying: PlaybackControls {
         set f to open for access POSIX file "\(file.path)" with write permission
         write artData to f
         close access f
-        tell application "Music" to return name of current track
+        set {n, i} to {"", ""}
+        tell application "Music"
+            try
+                set n to name of current track
+            end try
+            try
+                set i to persistent ID of current track
+            end try
+        end tell
+        return n & character id 31 & i
         """)
-        guard result.output == track.title || track.title.isEmpty || result.output.isEmpty else { return nil }
+        guard confirms(result.output, track) else { return nil }
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }

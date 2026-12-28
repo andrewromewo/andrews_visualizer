@@ -47,11 +47,16 @@ struct GrowthClock {
     }
 
     /// A reading that lacks a field keeps what is already known about this song.
-    mutating func observe(_ timing: PlaybackTiming) {
+    /// Returns true if the song went from its last tenth back to its first, as on repeat.
+    @discardableResult
+    mutating func observe(_ timing: PlaybackTiming) -> Bool {
         if let d = timing.duration { duration = d }
-        guard let p = timing.position, position == nil || timing.observedAt >= anchor else { return }
+        guard let p = timing.position, position == nil || timing.observedAt >= anchor else { return false }
+        let before = songProgress(at: timing.observedAt)
         position = p
         anchor = timing.observedAt
+        guard let before, let after = songProgress(at: timing.observedAt) else { return false }
+        return before >= 0.9 && after <= 0.1
     }
 
     /// Nil when the player has not given a usable position and duration.
