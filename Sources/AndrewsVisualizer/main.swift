@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         renderer.onFrame = { [weak self] in self?.frameTick() }
         music.onTrack = { [weak self] track, art in
             self?.model.track = track
-            self?.renderer.setArtwork(art)
+            self?.renderer.setArtwork(CommandLine.arguments.contains("--no-artwork") ? nil : art)
             self?.showTitle(for: 6)
         }
         music.start()
@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// `--snapshots <folder>` saves a picture of each scene, reports GPU time, and quits.
+    /// Add `--no-artwork` to use the built-in colours instead of the album cover.
     private func runSnapshotsIfAsked() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--snapshots"), i + 1 < args.count else { return }
