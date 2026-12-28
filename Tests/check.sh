@@ -1,6 +1,11 @@
 #!/bin/bash
+# Checks everything except main.swift, which starts the real app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build
-swiftc Sources/AndrewsVisualizer/{Analyzer,AudioTap,Director,NowPlaying,Palette,Player,Renderer,Shaders}.swift Tests/VisualizerChecks.swift -o .build/VisualizerChecks
+SOURCES=()
+for file in Sources/AndrewsVisualizer/*.swift; do
+  [[ "$file" == */main.swift ]] || SOURCES+=("$file")
+done
+swiftc "${SOURCES[@]}" Tests/*.swift -o .build/VisualizerChecks
 .build/VisualizerChecks "$@"
