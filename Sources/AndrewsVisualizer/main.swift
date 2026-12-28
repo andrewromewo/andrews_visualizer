@@ -6,6 +6,11 @@ final class VisualizerView: MTKView {
     var onMouseMove: ((CGPoint) -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
+    /// An active window keeps Tab for moving between controls, so the menu never sees it.
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == "\t", NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
+        super.keyDown(with: event)
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
@@ -234,10 +239,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         renderer.show(VisualScene(rawValue: sender.tag)!)
     }
     @objc private func nextScene() {
+        guard !isKeyRepeat else { return }
         if renderer.directing { toggleDirector() }
         renderer.show(VisualScene(rawValue: (renderer.scene.rawValue + 1) % VisualScene.allCases.count)!)
     }
-    /// Holding a key sends repeats. Acting on them would undo a resume or skip several songs.
+    /// Holding a key sends repeats. Acting on them would undo a resume or skip several songs or scenes.
     private var isKeyRepeat: Bool {
         guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
         return event.isARepeat
