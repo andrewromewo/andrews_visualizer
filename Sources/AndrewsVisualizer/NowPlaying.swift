@@ -6,9 +6,15 @@ struct Track: Equatable {
     var album = ""
 }
 
+protocol PlaybackControls {
+    func playPause(then report: @escaping (String) -> Void)
+    func next()
+    func previous()
+}
+
 /// Reads the current song from Music and sends it simple commands.
 /// Uses `osascript` in the background so a slow reply never stalls the visuals.
-final class NowPlaying {
+final class NowPlaying: PlaybackControls {
     enum State { case notRunning, stopped, paused, playing, noAccess }
 
     private(set) var state = State.stopped
