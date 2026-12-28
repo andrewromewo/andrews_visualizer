@@ -17,6 +17,7 @@ final class NowPlaying {
 
     private let queue = DispatchQueue(label: "visualizer.nowplaying")
     private var timer: Timer?
+    private var retries = 0
     private var lastRead = Track()   // only touched on `queue`
 
     func start() {
@@ -62,9 +63,14 @@ final class NowPlaying {
 
             guard parts.count == 4 else { return }
             let track = Track(title: parts[1], artist: parts[2], album: parts[3])
-            guard track != lastRead else { return }
+            let changed = track != lastRead
+            if changed { retries = 3 }
+            else if retries > 0 { retries -= 1 }
+            else { return }
             lastRead = track
             let art = Self.artwork()
+            if art != nil { retries = 0 }
+            guard changed || art != nil else { return }
             DispatchQueue.main.async {
                 self.track = track
                 self.onTrack?(track, art)

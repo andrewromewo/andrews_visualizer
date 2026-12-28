@@ -15,6 +15,10 @@ These use the built-in colours. With a song that has artwork, the cover fills th
 1. **Grooves**: a record cut live. Each groove is one moment of the song, drifting outward from the spinning cover. Low notes are at the bottom, high notes at the top.
 2. **Ridges**: the song as a mountain range, receding under an album-cover sun.
 3. **Melt**: the cover turned to liquid, pushed by the bass.
+4. **Aurora** casts curtains of light across a star field using the last few seconds of sound.
+5. **Skyline** lights up a pixel city at sunset. Different frequency bands lift the rooftops and light the windows. Bass stirs the water and kicks flash the rooftop beacons.
+
+![Skyline with a striped sun, pixel towers and waterfront reflections](docs/skyline.png)
 
 ## Run it
 
@@ -35,13 +39,22 @@ You can change both later in System Settings > Privacy & Security. The app is si
 
 | Key | Action |
 | --- | --- |
-| `1` `2` `3` | Pick a scene |
+| `A` | Toggle Director mode |
+| `R` | Toggle pointer ripples and trackpad haptics |
+| `I` | Show song info |
+| `1` `2` `3` `4` `5` | Grooves, Ridges, Melt, Aurora, Skyline |
 | `Tab` | Next scene |
 | `F` or double-click | Full screen |
 | `Space` | Play or pause |
 | `←` `→` | Previous or next song |
 
-Move the mouse to see the song title.
+The **Help** menu lists shortcuts and lets you select the actions directly. Director and ripples start off and remember your choices.
+
+Director follows sustained changes in energy and waits briefly for a beat to start the next crossfade. It also changes scenes during long, steady passages. Press a scene number or Tab to return to manual control.
+
+Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to send waves through the scene. A new gesture requests a light tap on supported trackpads. Use I for the title in this mode.
+
+Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, low sample rates and offscreen rendering.
 
 ## How it works
 

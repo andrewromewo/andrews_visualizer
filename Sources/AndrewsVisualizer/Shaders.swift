@@ -7,8 +7,9 @@ struct Uniforms {
     float4 view;    // width, height, seconds, artwork present
     float4 levels;  // bass, mid, treble, beat
     float4 motion;  // history row (fractional), record angle, scene mix, frame seed
-    float4 scenes;  // from, to
+    float4 scenes;  // from, to, artwork mix, previous artwork present
     float4 ground;
+    float4 waves[4];
     float4 accent[3];
 };
 
@@ -28,6 +29,7 @@ struct Scene {
     constant Uniforms &u;
     texture2d<float> history;
     texture2d<float> art;
+    texture2d<float> oldArt;
 
     // Loudness of a frequency (0 low ... 1 high) at a moment in the past.
     float heard(float freq, float row) { return moment(freq, row).r; }
@@ -46,8 +48,11 @@ struct Scene {
     }
 
     float3 cover(float2 uv, float lod) {
-        if (u.view.w > 0.5) return art.sample(artSampler, uv, level(lod)).rgb;
-        return mix(tint(uv.x), tint(1.0 - uv.y), 0.5) * 0.8;
+        float3 fallback = mix(tint(uv.x), tint(1.0 - uv.y), 0.5) * 0.8;
+        float3 current = u.view.w > 0.5 ? art.sample(artSampler, uv, level(lod)).rgb : fallback;
+        if (u.scenes.z >= 1.0) return current;
+        float3 previous = u.scenes.w > 0.5 ? oldArt.sample(artSampler, uv, level(lod)).rgb : fallback;
+        return mix(previous, current, smoothstep(0.0, 1.0, u.scenes.z));
     }
 
     // 1. A record cut live: every groove is one moment of the song, drifting outward.
@@ -188,17 +193,130 @@ struct Scene {
         return col / (1.0 + 0.45 * max(col.r, max(col.g, col.b))) * 1.2;   // roll off highlights
     }
 
+    // 4. Layers of light, each trailing a different moment of the music.
+    float3 aurora(float2 p) {
+        float t = u.view.z * 0.12;
+        float3 col = u.ground.rgb * (0.7 + 0.6 * p.y);
+        float2 cell = floor(p * 95.0);
+        float star = hash(cell);
+        float dist = length(fract(p * 95.0) - 0.5);
+        col += smoothstep(0.988, 1.0, star) * exp(-dist * dist * 48.0)
+             * (0.36 + 0.22 * sin(t * 9.0 + star * 800.0) + u.levels.z);
+        for (int i = 0; i < 3; ++i) {
+            float layer = float(i);
+            float x = p.x + p.y * (0.16 + layer * 0.08) + 7.0 * layer;
+            float fold = fbm(float2(x * 1.3 + t, t * 0.65 + layer), 3);
+            float freq = 0.48 + 0.43 * sin(x * 1.65 + 0.6 * fold + t);
+            float v = heardSoft(freq, u.motion.x - layer * 75.0 - abs(p.x) * 22.0);
+            float base = -0.68 + 0.32 * layer + 0.22 * sin(x * 2.2 + t)
+                       + 0.55 * (fold - 0.45) + 0.18 * v;
+            float h = p.y - base;
+            float shafts = noise(float2(x * 85.0 + fold * 20.0, t + layer));
+            float curtain = smoothstep(-0.045, 0.035, h) * exp(-max(h, 0.0) * (4.8 - 2.6 * v));
+            float glow = exp(-abs(h) * 13.0);
+            float3 light = tint(0.12 + 0.31 * layer + 0.38 * h + 0.14 * sin(x + t));
+            col += light * (curtain * (0.22 + shafts * shafts) + glow * 0.24) * (0.48 + v * 1.6);
+        }
+        return col;
+    }
+
+    // 5. Pixel waterfront. Reflect the same city coordinates across the quay.
+    float3 skyline(float2 p) {
+        float2 grid = floor(p * 90.0) + float2(0, 52);
+        float t = u.view.z;
+        float depth = max(0.0, -grid.y);
+        float chop = noise(float2(grid.x * 0.09 + t * 1.4, grid.y * 7.0 + t));
+        float x = grid.x, y = grid.y;
+        if (depth > 0.0) {
+            x += floor((chop - 0.5) * (4.0 + depth * 0.65 + u.levels.x * 9.0));
+            y = floor(depth * (1.9 + chop * 0.8));
+        }
+
+        float3 night = float3(0.06, 0.045, 0.18) + u.ground.rgb;
+        float3 dusk = mix(float3(1.0, 0.19, 0.48), tint(0.0), 0.42);
+        float3 gold = mix(float3(1.0, 0.84, 0.42), tint(0.5), 0.4);
+        float3 neon = mix(float3(0.12, 0.88, 1.0), tint(1.0), 0.4);
+        float sky = floor(saturate((y - 25.0) / 108.0) * 24.0) / 24.0;
+        float3 col = mix(dusk, night, smoothstep(0.0, 0.96, sky));
+        float star = hash(float2(x, y));
+        if (star > 0.994) col += sky * (0.55 + 0.25 * sin(star * 8000.0 + t * 2.0) + u.levels.z);
+
+        float d = length(float2(x, y - 81.0));
+        col += dusk * exp(-0.046 * max(d - 33.0, 0.0)) * (0.45 + u.levels.x);
+        if (d < 35.0 && (y > 85.0 || fmod(y, 6.0) >= floor((93.0 - y) / 12.0))) {
+            col = mix(dusk, gold + 0.18, saturate((y - 53.0) / 60.0));
+        }
+
+        // Each block listens to a different band. Deeper layers echo earlier notes.
+        for (int i = 0; i < 3; i++) {
+            float layer = float(i);
+            float pitch = 9.0 + layer * 5.0;
+            float block = floor((x + 4.0 + 17.0 * layer) / pitch);
+            float local = x + 4.0 + 17.0 * layer - block * pitch;
+            float seed = hash(float2(block + 23.0, layer + 5.0));
+            float style = hash(float2(block - 9.0, layer + 31.0));
+            float band = 0.04 + 0.9 * fract(seed * 8.71);
+            float level = heardSoft(band, u.motion.x - (2.0 - layer) * 12.0);
+            float rise = smoothstep(13.0, 68.0, abs(block * pitch - 4.0 - 17.0 * layer));
+            float roof = floor(14.0 + (0.48 + rise * 0.52) *
+                (seed * (i == 1 ? 72.0 : 42.0) + 12.0 * level) - 4.0 * layer);
+            float width = pitch - 1.0 - floor(style * 4.0);
+            float center = floor(width * 0.5);
+            float side = abs(local - center);
+            float3 light = style < 0.4 ? neon : (style < 0.75 ? gold : dusk);
+            float3 wall = mix(night + dusk * 0.35, float3(0.025, 0.02, 0.09), layer * 0.5);
+            if (y >= roof) {
+                if (style > 0.55 && side <= floor(width * 0.24) && y < roof + 4.0) col = wall;
+                if (style > 0.72 && side == 0.0 && y <= roof + 13.0)
+                    col = y == roof + 13.0 ? dusk * (1.0 + u.levels.w) : wall;
+                continue;
+            }
+            if (local >= width) continue;
+            col = wall * (local < center ? 1.0 : 0.76);
+            if (i == 0) continue;
+            float pane = hash(float2(floor(local / 3.0) + block * 13.0, floor(y / 4.0)));
+            if (local > 0.0 && local < width - 1.0 && fmod(local, 3.0) != 0.0 && fmod(y, 4.0) < 2.0)
+                col += light * (0.08 + smoothstep(0.65, 0.95, pane + level * 0.55) * (0.65 + level * 0.65));
+            if (style < 0.33 && (local == 0.0 || y == roof - 1.0))
+                col = light * (0.55 + level);
+        }
+        if (y < 3.0) col = y == 2.0 && fmod(abs(x), 5.0) < 2.0 ? gold : night * 0.4;
+        if (depth > 0.0) {
+            col = night * 0.35 + col * (0.22 + 0.7 * chop) * (1.0 - depth * 0.012);
+            if (chop > 0.78) col += neon * 0.25;
+        }
+        return col;
+    }
+
     float3 draw(float scene, float2 p) {
         if (scene < 0.5) return grooves(p);
         if (scene < 1.5) return ridges(p);
-        return melt(p);
+        if (scene < 2.5) return melt(p);
+        if (scene < 3.5) return aurora(p);
+        return skyline(p);
     }
 
     float3 shade(float2 pixel) {
         float2 p = float2(pixel.x * 2.0 - u.view.x, u.view.y - pixel.y * 2.0) / u.view.y;
+        float2 displacement = 0.0;
+        float glint = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            float4 wave = u.waves[i];
+            if (wave.w == 0.0) break;
+            float2 delta = p - (wave.xy * 2.0 - 1.0) * float2(u.view.x / u.view.y, 1.0);
+            float r = length(delta);
+            float d = r - wave.z * 1.35;
+            float amplitude = exp(-55.0 * d * d) * smoothstep(0.0, 0.08, wave.z)
+                            * (1.0 - smoothstep(0.05, 1.25, wave.z));
+            displacement += delta / max(r, 0.001) * (0.032 * amplitude * sin(29.0 * d));
+            glint += amplitude * (0.5 + 0.5 * cos(29.0 * d));
+        }
+        p += displacement;
         float3 col = draw(u.scenes.y, p);
         if (u.motion.z < 1.0) col = mix(draw(u.scenes.x, p), col, smoothstep(0.0, 1.0, u.motion.z));
         float2 e = pixel / u.view.xy - 0.5;
+        col += u.accent[1].rgb * glint * 0.12;
+        col *= 0.75 + 0.5 * u.ground.w;
         col *= 1.0 - 0.55 * dot(e, e);
         col += (hash(pixel + u.motion.w) - 0.5) / 200.0;       // hides banding in dark gradients
         return saturate(col);
@@ -208,8 +326,9 @@ struct Scene {
 fragment float4 visualizer(VOut in [[stage_in]],
                            constant Uniforms &u [[buffer(0)]],
                            texture2d<float> history [[texture(0)]],
-                           texture2d<float> art [[texture(1)]]) {
-    Scene s { u, history, art };
+                           texture2d<float> art [[texture(1)]],
+                           texture2d<float> oldArt [[texture(2)]]) {
+    Scene s { u, history, art, oldArt };
     return float4(s.shade(in.pos.xy), 1.0);
 }
 """

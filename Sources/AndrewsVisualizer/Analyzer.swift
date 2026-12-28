@@ -8,6 +8,7 @@ final class Analyzer {
     private static let log2n = vDSP_Length(12)
 
     private(set) var spectrum = [Float](repeating: 0, count: bands)
+    private(set) var loudnessDB: Float = -120
     private(set) var bass: Float = 0
     private(set) var mid: Float = 0
     private(set) var treble: Float = 0
@@ -30,6 +31,9 @@ final class Analyzer {
 
     func update(from buffer: SampleBuffer, dt: Float) {
         buffer.latest(into: &samples)
+        var rms: Float = 0
+        vDSP_rmsqv(samples, 1, &rms, vDSP_Length(samples.count))
+        loudnessDB = 20 * log10(max(1e-6, rms))
         transform()
 
         let binWidth = Float(buffer.sampleRate) / Float(Self.size)
@@ -38,7 +42,9 @@ final class Analyzer {
             let f = Self.frequency(Float(b)), next = Self.frequency(Float(b) + 1)
             let lo = f / binWidth, hi = next / binWidth
             var m: Float
-            if hi - lo < 1 {
+            if lo >= Float(magnitude.count - 1) {
+                m = 0
+            } else if hi - lo < 1 {
                 let i = min(Int(lo), Self.size / 2 - 2), t = lo - Float(i)
                 m = magnitude[i] * (1 - t) + magnitude[i + 1] * t
             } else {

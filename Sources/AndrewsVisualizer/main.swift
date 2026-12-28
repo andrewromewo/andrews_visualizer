@@ -3,7 +3,7 @@ import MetalKit
 import SwiftUI
 
 final class VisualizerView: MTKView {
-    var onMouseMove: (() -> Void)?
+    var onMouseMove: ((CGPoint) -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
     override func updateTrackingAreas() {
@@ -11,7 +11,13 @@ final class VisualizerView: MTKView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
-    override func mouseMoved(with event: NSEvent) { onMouseMove?() }
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(p) else { return }
+        let y = (p.y - bounds.minY) / bounds.height
+        onMouseMove?(CGPoint(x: (p.x - bounds.minX) / bounds.width, y: isFlipped ? 1 - y : y))
+    }
+    override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { window?.toggleFullScreen(nil) }
     }
@@ -28,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let model = OverlayModel()
     private var renderer: Renderer!
     private var window: NSWindow!
+    private var hideStatusAt = Date.distantPast
     private var hideTitleAt = Date.distantPast
     private var playingSince: Date?
     private var awake: NSObjectProtocol?
@@ -47,7 +54,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         view.preferredFramesPerSecond = 60
         view.autoResizeDrawable = false   // the renderer picks the size
         view.delegate = renderer
-        view.onMouseMove = { [weak self] in self?.showTitle(for: 3) }
+        let snapshots = CommandLine.arguments.contains("--snapshots")
+        renderer.directing = !snapshots && UserDefaults.standard.bool(forKey: "director")
+        renderer.ripples = !snapshots && UserDefaults.standard.bool(forKey: "ripples")
+        view.onMouseMove = { [weak self] point in
+            guard let self else { return }
+            if self.renderer.ripples { self.renderer.ripple(at: point) }
+            else { self.showTitle(for: 3) }
+        }
         let host = PassthroughHost(rootView: Overlay(model: model))
         host.frame = frame
         host.autoresizingMask = [.width, .height]
@@ -55,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
+        window.acceptsMouseMovedEvents = true
         window.title = "Andrew's Visualizer"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -73,9 +88,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         renderer.onFrame = { [weak self] in self?.frameTick() }
         music.onTrack = { [weak self] track, art in
-            self?.model.track = track
+            if self?.model.track != track {
+                self?.renderer.trackChanged()
+                self?.model.track = track
+                self?.showTitle(for: 6)
+            }
             self?.renderer.setArtwork(CommandLine.arguments.contains("--no-artwork") ? nil : art)
-            self?.showTitle(for: 6)
         }
         music.start()
         tap.start()
@@ -92,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func frameTick() {
         let now = Date()
+        if !model.status.isEmpty && now > hideStatusAt { model.status = "" }
         let playing = music.state == .playing
         renderer.isPlaying = playing
         playingSince = playing ? (playingSince ?? now) : nil
@@ -141,7 +160,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("Hide Andrew's Visualizer", #selector(NSApplication.hide(_:)), "h", .command),
             item("Quit Andrew's Visualizer", #selector(NSApplication.terminate(_:)), "q", .command),
         ])
-        menu("Scene", VisualScene.allCases.map {
+        menu("Scene", [
+            item("Director Mode", #selector(toggleDirector), "a"),
+            item("Pointer Ripples & Haptics", #selector(toggleRipples), "r"),
+            item("Show Song Info", #selector(songInfo), "i"),
+            .separator()
+        ] + VisualScene.allCases.map {
             item($0.title, #selector(pickScene(_:)), "\($0.rawValue + 1)", tag: $0.rawValue)
         } + [.separator(), item("Next Scene", #selector(nextScene), "\t")])
         menu("Playback", [
@@ -154,16 +178,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", .command),
             item("Close", #selector(NSWindow.performClose(_:)), "w", .command),
         ])
+        // Derive the guide from the real actions so the keys stay in sync.
+        let help = NSMenu(title: "Help")
+        let names = [" ": "Space", "\t": "Tab", String(UnicodeScalar(NSRightArrowFunctionKey)!): "→",
+                     String(UnicodeScalar(NSLeftArrowFunctionKey)!): "←"]
+        for group in bar.items.compactMap(\.submenu).dropFirst() {
+            help.addItem(.sectionHeader(title: group.title))
+            for action in group.items where !action.isSeparatorItem {
+                let key = names[action.keyEquivalent] ?? action.keyEquivalent.uppercased()
+                let prefix = action.keyEquivalentModifierMask.contains(.command) ? "⌘" : ""
+                let entry = action.copy() as! NSMenuItem
+                entry.title = "\(prefix)\(key)    \(action.title)"
+                entry.keyEquivalent = ""
+                help.addItem(entry)
+            }
+        }
+        help.addItem(.sectionHeader(title: "Tips"))
+        for tip in ["Director follows the music and changes scenes.",
+                    "Picking a scene turns Director off.", "Move to make waves. Press I for song info.",
+                    "Haptics depend on your trackpad settings.", "Double-click to toggle full screen."] {
+            help.addItem(NSMenuItem(title: tip, action: nil, keyEquivalent: ""))
+        }
+        let holder = NSMenuItem()
+        holder.submenu = help
+        bar.addItem(holder)
         NSApp.mainMenu = bar
+        NSApp.helpMenu = help
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleDirector) { item.state = renderer.directing ? .on : .off }
+        if item.action == #selector(toggleRipples) { item.state = renderer.ripples ? .on : .off }
         if item.action == #selector(pickScene(_:)) { item.state = item.tag == renderer.scene.rawValue ? .on : .off }
         return true
     }
 
-    @objc private func pickScene(_ sender: NSMenuItem) { renderer.show(VisualScene(rawValue: sender.tag)!) }
+    private func status(_ text: String) {
+        model.status = text
+        hideStatusAt = Date().addingTimeInterval(2)
+    }
+
+    @objc private func toggleDirector() {
+        renderer.directing.toggle()
+        status(renderer.directing ? "Director on" : "Director off")
+        UserDefaults.standard.set(renderer.directing, forKey: "director")
+    }
+    @objc private func toggleRipples() {
+        renderer.ripples.toggle()
+        status(renderer.ripples ? "Ripples on · Move to make waves" : "Ripples off")
+        UserDefaults.standard.set(renderer.ripples, forKey: "ripples")
+    }
+    @objc private func songInfo() { showTitle(for: 4) }
+    @objc private func pickScene(_ sender: NSMenuItem) {
+        if renderer.directing { toggleDirector() }
+        renderer.show(VisualScene(rawValue: sender.tag)!)
+    }
     @objc private func nextScene() {
+        if renderer.directing { toggleDirector() }
         renderer.show(VisualScene(rawValue: (renderer.scene.rawValue + 1) % VisualScene.allCases.count)!)
     }
     @objc private func playPause() { music.playPause() }

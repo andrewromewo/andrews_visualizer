@@ -1,24 +1,13 @@
 import MetalKit
 import simd
 
-enum VisualScene: Int, CaseIterable {
-    case grooves, ridges, melt
-    var title: String { ["Grooves", "Ridges", "Melt"][rawValue] }
-
-    /// The heavier scenes draw fewer pixels on large Retina screens to hold 60 fps.
-    private var maxPixels: Double { [6.0e6, 2.3e6, 1.8e6][rawValue] }
-    func drawableSize(for size: CGSize) -> CGSize {
-        let k = min(1, (maxPixels / max(size.width * size.height, 1)).squareRoot())
-        return CGSize(width: max(1, (size.width * k).rounded()), height: max(1, (size.height * k).rounded()))
-    }
-}
-
 private struct Uniforms {
     var view = SIMD4<Float>.zero
     var levels = SIMD4<Float>.zero
     var motion = SIMD4<Float>.zero
     var scenes = SIMD4<Float>.zero
     var ground = SIMD4<Float>.zero
+    var waves = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
     var accents = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
 }
 
@@ -37,6 +26,34 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private let history: MTLTexture
+    var directing = false {
+        didSet { director = Director() }
+    }
+    var ripples = false {
+        didSet { waves.removeAll() }
+    }
+    private var waves: [(point: CGPoint, start: Double)] = []
+    private var lastMove = -10.0
+    private var lastFeedback = -10.0
+
+    func ripple(at point: CGPoint) {
+        guard ripples else { return }
+        let now = CACurrentMediaTime()
+        let newGesture = now - lastMove > 0.45
+        lastMove = now
+        if let last = waves.last, now - last.start < 0.22 { return }
+        if waves.count == 4 { waves.removeFirst() }
+        waves.append((point, now))
+        if newGesture && now - lastFeedback > 0.8 {
+            lastFeedback = now
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+    }
+
+    private var director = Director()
+    private var energy: Float = 0.5
+    private var oldArt: MTLTexture?
+    private var artMix: Float = 1
     private var art: MTLTexture
     private var hasArt = false
     private var palette = Palette.standard
@@ -72,14 +89,18 @@ final class Renderer: NSObject, MTKViewDelegate {
         super.init()
     }
 
-    func show(_ next: VisualScene) {
+    func show(_ next: VisualScene, animated: Bool = true) {
         guard next != scene else { return }
         previousScene = scene
         scene = next
-        sceneMix = 0
+        sceneMix = animated ? 0 : 1
     }
 
+    func trackChanged() { director = Director() }
+
     func setArtwork(_ image: CGImage?) {
+        oldArt = hasArt ? art : nil
+        artMix = 0
         guard let image, let texture = makeArtTexture(image) else {
             hasArt = false
             paletteGoal = .standard
@@ -119,6 +140,16 @@ final class Renderer: NSObject, MTKViewDelegate {
         lastTick = now
         time += dt
         analyzer.update(from: samples, dt: Float(dt))
+        if directing && isPlaying {
+            let activity = analyzer.bass * 0.4 + analyzer.mid * 0.4 + analyzer.treble * 0.2
+            if let next = director.update(scene: scene, dt: dt, loudnessDB: analyzer.loudnessDB,
+                                          activity: activity, beat: analyzer.beat) {
+                show(next)
+            }
+        }
+        energy += ((directing ? director.intensity : 0.5) - energy) * Float(1 - exp(-dt * 3))
+        artMix = min(1, artMix + Float(dt / 1.2))
+        if artMix == 1 { oldArt = nil }
         if isPlaying { spin += dt * 2 * .pi * (100.0 / 3) / 60 }   // 33 1/3 rpm
         sceneMix = min(1, sceneMix + Float(dt / 0.7))
         palette.approach(paletteGoal, amount: 1 - exp(-Float(dt) * 2.5))
@@ -139,14 +170,23 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.view = [Float(size.width), Float(size.height), Float(time), hasArt ? 1 : 0]
         u.levels = [analyzer.bass, analyzer.mid, analyzer.treble, analyzer.beat]
         u.motion = [Float(row), Float(spin.truncatingRemainder(dividingBy: 2 * .pi)), sceneMix, Float.random(in: 0..<100)]
-        u.scenes = [Float(previousScene.rawValue), Float(scene.rawValue), 0, 0]
-        u.ground = SIMD4(palette.ground, 1)
+        u.scenes = [Float(previousScene.rawValue), Float(scene.rawValue), artMix, oldArt == nil ? 0 : 1]
+        u.ground = SIMD4(palette.ground, energy)
+        let now = CACurrentMediaTime()
+        waves.removeAll { now - $0.start > 1.25 }
+        func wave(_ i: Int) -> SIMD4<Float> {
+            guard i < waves.count else { return .zero }
+            let w = waves[i]
+            return [Float(w.point.x), Float(w.point.y), Float(now - w.start), 1]
+        }
+        u.waves = (wave(0), wave(1), wave(2), wave(3))
         u.accents = (SIMD4(palette.accents[0], 1), SIMD4(palette.accents[1], 1), SIMD4(palette.accents[2], 1))
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         encoder.setFragmentTexture(history, index: 0)
         encoder.setFragmentTexture(art, index: 1)
+        encoder.setFragmentTexture(oldArt ?? art, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }
@@ -156,7 +196,12 @@ final class Renderer: NSObject, MTKViewDelegate {
     func draw(in view: MTKView) {
         advance()
         onFrame?()
-        let size = scene.drawableSize(for: view.convertToBacking(view.bounds).size)
+        let bounds = view.convertToBacking(view.bounds).size
+        var size = scene.drawableSize(for: bounds)
+        if sceneMix < 1 {
+            let previous = previousScene.drawableSize(for: bounds)
+            if previous.width < size.width { size = previous }
+        }
         if view.drawableSize != size { view.drawableSize = size }
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let commands = queue.makeCommandBuffer() else { return }

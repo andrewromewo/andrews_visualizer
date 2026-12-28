@@ -2,6 +2,7 @@ import SwiftUI
 
 final class OverlayModel: ObservableObject {
     @Published var track = Track()
+    @Published var status = ""
     @Published var notice = ""
     @Published var visible = false
 }
@@ -12,6 +13,14 @@ struct Overlay: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if !model.status.isEmpty {
+                Text(model.status)
+                    .font(.system(size: 14, weight: .medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: .topTrailing)
+            }
             Spacer()
             if !model.notice.isEmpty {
                 Text(model.notice)
