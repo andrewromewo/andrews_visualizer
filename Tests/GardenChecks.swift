@@ -10,6 +10,7 @@ enum GardenChecks {
         checkWorlds()
         checkLight()
         checkMotionAndCamera()
+        checkSway()
         try checkSongChanges()
         try checkCovers()
         try checkMemory()
@@ -210,6 +211,38 @@ enum GardenChecks {
         for _ in 0..<1200 { camera.advance(by: 1 / 60) }
         require(camera.yaw != held && abs(camera.pitch - GardenCamera.restPitch) < 0.05, "It should ease back to turning slowly")
         print("Garden movement and camera passed")
+    }
+
+    private static func checkSway() {
+        for fps in [30, 60, 120] {
+            let dt = 1.0 / Double(fps)
+            var sway = GardenSway()
+            // Count the distance travelled across a wrap, including a seek and tempo change.
+            func travel(_ seconds: Int, _ bpm: Int?, start: Double = 0, kicks: Bool = false, playing: Bool = true) -> Double {
+                var total = 0.0
+                for frame in 1...(fps * seconds) {
+                    let before = sway.beats
+                    sway.advance(by: dt, bpm: bpm, position: start + Double(frame) * dt,
+                                 playing: playing, kick: kicks && frame % (fps / 2) == 0)
+                    let step = (sway.beats - before).remainder(dividingBy: 8)
+                    require(step > 0 && step < 5 * dt, "Sway should never reverse or jump")
+                    total += step
+                }
+                return total
+            }
+            _ = travel(30, 120)
+            require(near(travel(4, 120, start: 30), 8, 0.01), "120 BPM should take four seconds per cycle")
+            require(abs((sway.beats - 68).remainder(dividingBy: 8)) < 0.01)
+            require(travel(1, 60, start: 101) > 1.5, "A slower tempo should ease in")
+            _ = travel(30, 60, start: 102)
+            require(near(travel(8, 60, start: 132), 8, 0.01))
+            sway.forgetTempo()
+            _ = travel(30, nil, kicks: true)
+            require(near(travel(4, nil, kicks: true), 8, 0.02), "Steady kicks should supply missing tempo")
+            _ = travel(25, nil, playing: false)
+            require(near(travel(4, nil, playing: false), 5, 0.01), "A pause should settle into a quiet breeze")
+        }
+        print("Garden sway passed")
     }
 
     private static func checkSongChanges() throws {

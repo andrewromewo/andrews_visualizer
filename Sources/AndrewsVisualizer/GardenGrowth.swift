@@ -70,7 +70,7 @@ struct GrowthClock {
             ?? Self.unknownStart + (Self.unknownLimit - Self.unknownStart) * (1 - exp(-heard(at: now) / 200))
     }
 
-    private func position(at now: Double) -> Double? { position.map { $0 + (playing ? max(0, now - anchor) : 0) } }
+    func position(at now: Double) -> Double? { position.map { $0 + (playing ? max(0, now - anchor) : 0) } }
     private func heard(at now: Double) -> Double { heard + (playing ? max(0, now - heardAnchor) : 0) }
 }
 
@@ -85,6 +85,71 @@ enum GardenGrowth {
     static func life(_ birth: Float, _ span: Float) -> (birth: Float, span: Float) {
         let s = min(span, 0.9)
         return (min(birth, 0.995 - s), s)
+    }
+}
+
+/// One slow cycle over eight beats. Follow the song clock without snapping on a seek.
+struct GardenSway {
+    private(set) var beats = 0.0
+    private var rate = 1.25    // beats per second in a quiet garden
+    private var drift = 0.0
+    private var elapsed: Double?
+    private var intervals: [Double] = []
+    private var estimate: Double?
+    private var pulse: Double?
+    var phase: Float { Float(beats * .pi / 4) }
+
+    // Keep the plants moving continuously as one song gives way to the next.
+    mutating func forgetTempo() {
+        elapsed = nil
+        intervals.removeAll(keepingCapacity: true)
+        estimate = nil
+        pulse = nil
+    }
+
+    mutating func advance(by dt: Double, bpm: Int?, position: Double?, playing: Bool, kick: Bool) {
+        var target = 1.25
+        var reference: Double?
+        if !playing {
+            if elapsed != nil { forgetTempo() }
+        } else if let bpm, (30...240).contains(bpm) {
+            target = Double(bpm) / 60
+            if let position { reference = position * target }
+        } else {
+            // Untagged songs need a few consistent kicks before changing pace.
+            if let age = elapsed {
+                elapsed = age + dt
+                if age + dt > 4 { forgetTempo() }
+            }
+            if kick {
+                if let gap = elapsed, (0.30...1.2).contains(gap) {
+                    intervals.append(gap)
+                    if intervals.count > 7 { intervals.removeFirst() }
+                    let sorted = intervals.sorted()
+                    let median = sorted[sorted.count / 2]
+                    let steady = sorted.filter { abs($0 - median) < median * 0.1 }
+                    estimate = steady.count >= 4 ? Double(steady.count) / steady.reduce(0, +) : nil
+                }
+                elapsed = 0
+                pulse = beats.rounded()
+            }
+            if let estimate, let pulse, let elapsed {
+                target = estimate
+                reference = pulse + elapsed * estimate
+            }
+        }
+
+        // Ease the speed over several seconds. Correct drift by at most 20%,
+        // even when a seek puts the music on the opposite side of the cycle.
+        rate += (target - rate) * (1 - exp(-dt / 2.5))
+        let step = rate * dt
+        var correction = 0.0
+        if let reference {
+            let error = (reference - beats - step).remainder(dividingBy: 8)
+            correction = min(0.2, max(-0.2, error / (2 * rate)))
+        }
+        drift += (correction - drift) * (1 - exp(-dt / 0.5))
+        beats = (beats + step * (1 + drift)).truncatingRemainder(dividingBy: 8)
     }
 }
 
@@ -104,7 +169,7 @@ struct GardenMotion {
         func ease(_ value: inout Float, _ goal: Float, _ rate: Double) {
             value += (goal - value) * Float(1 - exp(-dt * rate))
         }
-        ease(&bass, clean(b), 2.5)
+        ease(&bass, clean(b), 0.85)
         ease(&mid, clean(m), 4)
         ease(&treble, clean(t), 7)
         ease(&beat, clean(k), 12)

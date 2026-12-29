@@ -199,6 +199,7 @@ final class Garden {
     private var waiting: (song: Track, timing: PlaybackTiming)?   // arrived before its song did
     private(set) var clock = GrowthClock()
     private(set) var motion = GardenMotion()
+    private var sway = GardenSway()
     private(set) var camera = GardenCamera()
     private var bursts = [SIMD4<Float>](repeating: [0, 0, 0, -1], count: 4)
 
@@ -237,6 +238,7 @@ final class Garden {
         song = next.filled(from: song)
         if !same {
             clock.reset(at: now)
+            sway.forgetTempo()
             renewing = true
             (self.cover, self.selection, coverFixed) = (nil, nil, false)
             coverWait = coverPending ? Self.coverPatience : 0
@@ -346,6 +348,7 @@ final class Garden {
         collect()
         guard isOpen || opacity > 0 else { return }
         motion.advance(by: dt, bass: analyzer.bass, mid: analyzer.mid, treble: analyzer.treble, beat: analyzer.beat)
+        sway.advance(by: dt, bpm: song.bpm, position: clock.position(at: now), playing: playing, kick: analyzer.beat == 1)
         camera.advance(by: dt)
 
         let goal = Float(clock.progress(at: now))
@@ -443,7 +446,7 @@ final class Garden {
         u.skyLow = SIMD4(light.skyLow, Float(motion.cloudPhase))
         u.ambient = SIMD4(light.ambient, motion.beat)
         u.wind = [Float(motion.windPhase), motion.energy, motion.bass, motion.mid]
-        u.air = [motion.treble, Float(time.truncatingRemainder(dividingBy: 3600)), 0, 0]
+        u.air = [motion.treble, Float(time.truncatingRemainder(dividingBy: 3600)), sway.phase, 0]
         u.right = SIMD4(right, width)
         u.up = SIMD4(up, height)
         let identity = stage.world.identity

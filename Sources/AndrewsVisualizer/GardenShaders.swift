@@ -12,7 +12,7 @@ struct Uniforms {
     float4 skyLow;    // rgb, cloud drift
     float4 ambient;   // rgb, beat
     float4 wind;      // phase, breeze, bass, mid
-    float4 air;       // treble, seconds
+    float4 air;       // treble, seconds, eight-beat sway
     float4 right;     // camera right, width in pixels
     float4 up;        // camera up, height in pixels
     float4 style;     // surface wear, city skyline
@@ -298,11 +298,10 @@ float grown(float progress, float birth, float span) {
 
 // A smooth field, so everything at one spot moves together and leaves stay on their branches.
 float3 breeze(float3 p, constant Uniforms &u) {
-    float phase = u.wind.x;
-    float slow = sin(phase + p.x * 0.45 + p.z * 0.3) + 0.5 * sin(phase * 1.7 + p.z * 0.8);
-    float quick = sin(phase * 2.6 + p.x * 1.9 + p.y * 1.3) * 0.5 + sin(phase * 3.4 + p.z * 2.3) * 0.35;
-    float strength = 0.22 + 0.75 * u.wind.y + 0.8 * u.wind.z;
-    float push = slow * strength + quick * (0.12 + 0.6 * u.wind.w);
+    // Let a gentle wave cross the block. Only the reach follows loudness.
+    float phase = u.air.z - dot(p.xz, float2(0.15, 0.09));
+    float strength = 0.32 + 0.72 * u.wind.y + 0.48 * u.wind.z;
+    float push = strength * (sin(phase) + 0.10 * sin(2.0 * phase + p.y * 0.4));
     return float3(0.86, -0.12 * abs(push), 0.51) * push;
 }
 
@@ -334,8 +333,8 @@ float3 plantPosition(Part a, ShapeVertex v, bool stem, constant Uniforms &u, thr
     float height = length(anchor - a.root.xyz);
     float lift = stem ? 0.0 : dot(offset, offset) > 0.0 ? length(offset) * v.facing.w : 0.0;
     p += wind * a.form.z * (min(height * height * 0.35, height) + lift);
-    if (!stem) p += float3(sin(u.wind.x * 3.0 + a.form.y * 9.0 + v.facing.w * 2.0), cos(u.wind.x * 2.3 + a.form.y * 7.0), 0.4)
-                    * v.facing.w * a.form.x * g * whole * (0.012 + 0.05 * u.wind.w);
+    if (!stem) p += float3(sin(u.air.z * 3.0 + a.form.y * 9.0 + v.facing.w * 2.0), cos(u.air.z * 2.0 + a.form.y * 7.0), 0.4)
+                    * v.facing.w * a.form.x * g * whole * (0.01 + 0.025 * u.wind.y);
     return p;
 }
 
