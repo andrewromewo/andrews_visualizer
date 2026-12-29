@@ -22,7 +22,7 @@ extension GardenKits {
         /// The tall front that makes a small building look grand, with a signboard across it.
         func falseFront(_ p: Plot, _ top: Float, rise: Float, _ material: GardenMaterial, _ paint: Paint, accent: Int) {
             let m = p.middle.x, half = p.width / 2, z0 = p.z1 - 0.17, z1 = p.z1 + 0.02
-            s.mesh.box([p.x0, top, z0], [p.x1, top + rise, z1], material, paint)
+            s.mesh.box([p.x0 - 0.03, top, z0], [p.x1 + 0.03, top + rise, z1], material, paint)
             s.mesh.box([p.x0 - 0.08, top + rise, z0 - 0.05], [p.x1 + 0.08, top + rise + 0.1, z1 + 0.1], .wood, trim)
             s.mesh.box([m - half * 0.5, top + rise + 0.1, z0], [m + half * 0.5, top + rise + 0.42, z1], material, paint)
             s.mesh.box([m - half * 0.55, top + rise + 0.42, z0 - 0.05], [m + half * 0.55, top + rise + 0.52, z1 + 0.1], .wood, trim)

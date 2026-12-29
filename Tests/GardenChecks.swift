@@ -1,3 +1,4 @@
+import simd
 import AppKit
 
 /// Everything here uses made-up songs and timing.
@@ -9,6 +10,7 @@ enum GardenChecks {
         checkPlayerReplies()
         checkWorlds()
         checkCoast()
+        checkFlatTops()
         checkLight()
         checkMotionAndCamera()
         checkSway()
@@ -154,6 +156,38 @@ enum GardenChecks {
     }
 
     private static func bytes<T>(_ values: [T]) -> Data { values.withUnsafeBytes { Data($0) } }
+
+    /// Two flat tops at the same height flicker where they overlap, as on a chimney and its collar.
+    private static func checkFlatTops() {
+        typealias Top = (corners: [SIMD2<Float>], y: Float, face: SIMD4<Float>, material: Float)
+        func inside(_ p: SIMD2<Float>, _ t: [SIMD2<Float>]) -> Bool {
+            let s = (0..<3).map { i -> Float in let a = t[i], b = t[(i + 1) % 3]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) }
+            return s.allSatisfy { $0 > 1e-4 } || s.allSatisfy { $0 < -1e-4 }
+        }
+        for place in GardenSetting.allCases {
+            for title in ["One", "Two", "Three"] {
+                let world = GardenWorld(GardenIdentity(GardenFixture.song("Jazz", title: title), selection: place))
+                var tops: [Top] = []
+                for i in stride(from: 0, to: world.indices.count, by: 3) {
+                    let v = (0..<3).map { world.vertices[Int(world.indices[i + $0])] }
+                    let (p, q, r) = (v[0].place, v[1].place, v[2].place)
+                    let area = abs((q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x)) / 2
+                    guard v[0].facing.y > 0.99999, p.y > 0.4, area > 0.004 else { continue }   // too small to notice
+                    tops.append((v.map { [$0.place.x, $0.place.z] }, v[0].place.y, v[0].paint, v[0].place.w))
+                }
+                tops.sort { $0.y < $1.y }
+                for (i, a) in tops.enumerated() {
+                    let p = (a.corners[0] + a.corners[1] + a.corners[2]) / 3
+                    for b in tops[(i + 1)...].prefix(while: { $0.y - a.y < 0.002 }) + tops[..<i].reversed().prefix(while: { a.y - $0.y < 0.002 })
+                    where a.material != b.material || simd_distance(a.face, b.face) > 0.01 {
+                        guard inside(p, b.corners), !tops.contains(where: { $0.y > a.y + 0.002 && inside(p, $0.corners) }) else { continue }
+                        require(false, "Two tops flicker in \(place) \(title) at \(p), \(a.y)")
+                    }
+                }
+            }
+        }
+        print("Garden flat tops passed")
+    }
 
     private static func checkCoast() {
         for seed in 0..<12 {

@@ -10,6 +10,7 @@ Released. [Garden Mode](README.md#garden-mode) grows a miniature city into a gar
 
 ## Later
 
+- [ ] **Learned garden places** — Train a small model on a dataset we put together, so each song's place is built from what the music means and feels like rather than from genre rules alone. Start by collecting examples of songs and the places that suit them.
 - [ ] **Wallpaper export** — Save the current visualization as a high-resolution image.
 - [ ] **Stereo visualization** — Use left and right channel differences to reflect where instruments sit in the stereo field.
 - [ ] **Ambient mode** — Offer gentler motion with lower power consumption.
