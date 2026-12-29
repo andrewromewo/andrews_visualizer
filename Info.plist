@@ -7,8 +7,8 @@
   <key>CFBundleIdentifier</key><string>com.andrewromewo.visualizer</string>
   <key>CFBundleName</key><string>Andrew's Visualizer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.2</string>
-  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>1.3</string>
+  <key>CFBundleVersion</key><string>5</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAudioCaptureUsageDescription</key><string>Listens to the sound from Music or Spotify so the visuals can follow it. Nothing is recorded or saved.</string>

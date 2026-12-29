@@ -8,10 +8,19 @@ Released. [Garden Mode](README.md#garden-mode) grows a miniature city into a gar
 
 Released. The visualizer follows whichever of Music and Spotify is playing, finds genres for Spotify songs in the garden, and adds the Country Town. See the [release notes](docs/releases/1.2.md).
 
-## Later
+## 1.3 — The Desktop Update
 
-- [ ] **Learned garden places** — Train a small model on a dataset we put together, so each song's place is built from what the music means and feels like rather than from genre rules alone. Start by collecting examples of songs and the places that suit them.
+- [ ] **Downloadable Mac app** — Sign the app with Developer ID, notarize it with Apple and offer a disk image (`.dmg`) that people can download and drag into Applications.
+
+## 1.4
+
 - [ ] **Wallpaper export** — Save the current visualization as a high-resolution image.
 - [ ] **Stereo visualization** — Use left and right channel differences to reflect where instruments sit in the stereo field.
 - [ ] **Ambient mode** — Offer gentler motion with lower power consumption.
+
+## Later
+
+- [ ] **Automatic updates** — Let people install new releases from within the app.
 - [ ] **Album-specific visual identities** — Generate consistent procedural variations so each album has a recognizable look across listening sessions.
+- [ ] **Additional environments** — Add more places to discover in Garden Mode.
+- [ ] **Learned garden places** — Collect examples of songs and the places that suit them, then train a small model to choose a setting that fits each song’s mood.

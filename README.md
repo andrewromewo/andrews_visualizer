@@ -40,6 +40,10 @@ All of these pictures use the built-in colours. With a song that has artwork, ev
 
 ## Run it
 
+For the upcoming **1.3 Desktop Update**, see the [installer build and signing guide](docs/DISTRIBUTION.md). Run `./release.sh --preview` on Apple silicon to make a local drag-to-Applications disk image.
+
+### Build from source
+
 Needs macOS 14.4 or later and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
