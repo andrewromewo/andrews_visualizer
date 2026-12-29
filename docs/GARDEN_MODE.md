@@ -1,6 +1,6 @@
 # Garden Mode · Implementation brief for Claude
 
-> **Status:** built on the `garden` branch. This is the original brief, kept for reference. The README describes how the app works now. The main differences:
+> **Status:** built for [1.1 — The Garden Update](releases/1.1.md). This is the original brief, kept for reference. The README describes how the app works now. The main differences:
 >
 > - Thirteen places are shared across genres and chosen per track, so songs on an album can look quite different. The cover and tempo tag help choose.
 > - R does nothing in the garden. The gust was removed.

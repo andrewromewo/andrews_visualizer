@@ -4,6 +4,8 @@
 
 A full-screen visualizer for the macOS Music app. It listens to Music's own output (not the microphone, not other apps) and takes its colours from the album artwork.
 
+**[1.1 — The Garden Update](docs/releases/1.1.md)** · Press `G` to watch a [miniature city](#garden-mode) grow into a garden as your song plays.
+
 ![Skyline: Salesforce Tower on the left, a striped sun, and the Golden Gate Bridge on the right, reflected in the bay](docs/skyline.png)
 
 ## Scenes
@@ -139,7 +141,7 @@ open "build/Andrew's Visualizer.app" --args --garden-demo "Skyline Penthouse"
 
 ## What's next
 
-See the [roadmap](ROADMAP.md) for what is planned after v1.0.
+See the [roadmap](ROADMAP.md) for the release schedule and upcoming features.
 
 ## License
 

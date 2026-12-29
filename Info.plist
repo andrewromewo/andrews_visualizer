@@ -7,11 +7,11 @@
   <key>CFBundleIdentifier</key><string>com.andrewromewo.visualizer</string>
   <key>CFBundleName</key><string>Andrew's Visualizer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.1</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>1.1</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAudioCaptureUsageDescription</key><string>Listens to the Music app's sound so the visuals can follow it. Nothing is recorded or saved.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Reads the current song and its artwork from Music, and lets you play, pause and skip.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Reads song details, artwork and playback position from Music so the visuals follow your song. Also lets you play, pause and skip.</string>
 </dict>
 </plist>
