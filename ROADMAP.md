@@ -6,7 +6,7 @@ Released. [Garden Mode](README.md#garden-mode) grows a miniature city into a gar
 
 ## 1.2 — The Spotify Update
 
-Feature complete and in final review. Follows whichever of Music and Spotify is playing, finds genres for Spotify songs in the garden, and adds the Country Town. See the [release notes](docs/releases/1.2.md).
+Released. The visualizer follows whichever of Music and Spotify is playing, finds genres for Spotify songs in the garden, and adds the Country Town. See the [release notes](docs/releases/1.2.md).
 
 ## Later
 
