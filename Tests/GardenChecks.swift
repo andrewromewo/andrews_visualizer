@@ -12,6 +12,8 @@ enum GardenChecks {
         checkMotionAndCamera()
         try checkSongChanges()
         try checkCovers()
+        try checkMemory()
+        checkArtworkRequests()
         try checkFailures()
         try checkPictures()
         if let folder = ProcessInfo.processInfo.environment["GARDEN_SHOTS"] {
@@ -129,6 +131,14 @@ enum GardenChecks {
         require(!Track(title: "T", artist: "A", album: "B", id: "2").isSameSong(as: known))
         require(!Track(title: "U", artist: "C", album: "D", id: "1").isSameSong(as: known), "A stream can keep its identifier between songs")
         require(Track(title: "T", id: "1").filled(from: known) == known, "Artist and album should be kept too")
+        // Two songs from one stream share an identifier, and may both lack an artist and album.
+        for (artist, album) in [("", ""), ("Station", ""), ("Station", "Live")] {
+            let first = Track(title: "First", artist: artist, album: album, genre: "Jazz", id: "S", bpm: 90)
+            let second = Track(title: "Second", artist: artist, album: album, id: "S")
+            require(!second.isSameSong(as: first) && second.filled(from: first) == second, "A stream's next song should not inherit details")
+        }
+        require(!Track(title: "T", artist: "C", album: "B", id: "1").isSameSong(as: known), "Same title by someone else is another song")
+        require(!Track(id: "1").isSameSong(as: known), "A blank title should not carry details across")
         let named = Track(title: "Intro", artist: "A", id: "1")
         require(NowPlaying.confirms("Intro\u{1F}1", named) && NowPlaying.confirms("Intro\u{1F}", named), "The right cover should be accepted")
         require(!NowPlaying.confirms("Intro\u{1F}2", named), "Another song with the same title should not lend its cover")
@@ -188,12 +198,6 @@ enum GardenChecks {
         for v in [motion.bass, motion.mid, motion.treble, motion.energy, motion.beat] { require(v >= 0 && v <= 1, "Movement should be bounded") }
         for _ in 0..<1800 { motion.advance(by: 1 / 60, bass: 0, mid: 0, treble: 0, beat: 0) }
         require(motion.energy < 0.01 && motion.bass < 0.01, "Quiet should settle")
-        motion.gust()
-        let start = motion.gustFront
-        motion.advance(by: 1, bass: 0, mid: 0, treble: 0, beat: 0)
-        require(motion.gustFront > start && motion.gustStrength > 0)
-        motion.advance(by: 10, bass: 0, mid: 0, treble: 0, beat: 0)
-        require(motion.gustStrength == 0, "A gust should pass")
 
         var camera = GardenCamera()
         camera.drag(dx: 100, dy: 9000)
@@ -365,6 +369,80 @@ enum GardenChecks {
         print("Garden covers passed")
     }
 
+    private static func checkMemory() throws {
+        let suite = "GardenChecks-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let dark = SIMD3<Float>(repeating: 0.1)
+        let song = (1...200).map { GardenFixture.song("R&B", title: "Memory \($0)") }
+            .first { GardenIdentity($0).setting != GardenIdentity($0, cover: dark).setting }!
+        func visit(_ steps: (Garden) -> Void) throws -> GardenSetting? {
+            let renderer = try Renderer(samples: SampleBuffer()), garden = renderer.garden
+            garden.memory = GardenMemory(defaults: defaults)
+            garden.open()
+            steps(garden)
+            for _ in 0..<120 { garden.finishWork(); renderer.advance(by: 1.0 / 60) }
+            return garden.shown?.identity.setting
+        }
+        let first = try visit { $0.setSong(song, cover: dark) }
+        require(first == GardenIdentity(song, cover: dark).setting)
+        // Two seconds is less than the wait for a cover, so this also shows that nothing waited.
+        let again = try visit { $0.setSong(song, coverPending: true) }
+        require(again == first, "A later listen should keep the place, even without its cover")
+
+        // On a first listen, a late genre still counts, and the final place is the one kept.
+        var bare = GardenFixture.song("", title: "Late genre")
+        let start = try visit { $0.setSong(bare) }
+        require(start == GardenIdentity(bare).setting)
+        defaults.removePersistentDomain(forName: suite)
+        let plain = bare
+        bare.genre = "Metal"
+        let settled = try visit { $0.setSong(plain); $0.setSong(bare) }
+        require(settled == GardenIdentity(bare).setting && GardenMemory(defaults: defaults).place(for: GardenIdentity(bare).track) == settled)
+
+        let small = GardenMemory(defaults: defaults, limit: 2)
+        for i in 1...3 { small.remember(.farm, for: UInt64(i)) }
+        let read = GardenMemory(defaults: defaults)
+        require(read.place(for: 1) == nil && read.place(for: 2) == .farm && read.place(for: 3) == .farm, "The oldest should be dropped")
+        print("Garden memory passed")
+    }
+
+    static func cover(_ gray: CGFloat) -> CGImage {
+        let c = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(red: gray, green: gray, blue: gray, alpha: 1)
+        c.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        return c.makeImage()!
+    }
+
+    /// Covers that are slow, missing or too late, without Music.
+    private static func checkArtworkRequests() {
+        var asked: [(track: Track, reply: (CGImage?) -> Void)] = [], log: [String] = []
+        let music = NowPlaying { asked.append(($0, $1)) }
+        music.onTrack = { log.append("track \($0.title) \($1)") }
+        music.onArtwork = { log.append("cover \($0.title) \($1 != nil)") }
+        func read(_ title: String, genre: String = "") {
+            music.handle(.init(output: ["playing", title, "", "", "", genre, "S", "1", "200", ""].joined(separator: "\u{1F}"), error: "", at: 1))
+        }
+        read("One", genre: "Jazz")
+        require(log == ["track One true"] && asked.count == 1, "A song should not wait for its cover")
+        read("One")
+        require(asked.count == 1, "Only one look at a time")
+        read("Two")
+        require(log.last == "track Two true" && asked.count == 2 && music.track.genre.isEmpty, "A slow cover should not hold up the next song")
+        asked[0].reply(cover(0.5))
+        require(log.count == 2, "A cover for the song before should be dropped")
+        asked[1].reply(nil)
+        read("Two")
+        require(log.last == "cover Two false" && asked.count == 3, "A missing cover should be looked for again")
+        asked[2].reply(cover(0.5))
+        read("Two")
+        require(log.last == "cover Two true" && asked.count == 3, "A found cover should end the looking")
+        read("Three")
+        for i in 3..<7 { asked[i].reply(nil); read("Three") }
+        require(asked.count == 7, "The looking should stop after four tries, got \(asked.count - 3)")
+        print("Artwork requests passed")
+    }
+
     private static func checkFailures() throws {
         let size = CGSize(width: 160, height: 100), song = GardenFixture.song("Jazz"), next = GardenFixture.song("Rock")
         let broken = NSError(domain: "Test", code: 1)
@@ -422,19 +500,13 @@ enum GardenChecks {
         GardenFixture.pose(silent, song, progress: 0)
         require(changed(frame(silent), stages[0]) < 50, "Going back to the start should look like the start")
 
-        // The same moment with and without sound, then with a gust.
+        // The same moment with and without sound.
         for r in [active, silent] { GardenFixture.pose(r, song, progress: 0.9) }
         for i in 0..<90 {
             input.write((0..<800).map { Float(sin(Double(i * 800 + $0) * 0.009)) })
             for r in [active, silent] { r.advance(by: 1.0 / 60) }
         }
         require(changed(frame(active), frame(silent)) > 500, "Missing audio response in the garden")
-        let still = try Renderer(samples: SampleBuffer())
-        GardenFixture.pose(still, song, progress: 0.9)
-        GardenFixture.pose(silent, song, progress: 0.9)
-        silent.garden.gust()
-        for _ in 0..<90 { for r in [still, silent] { r.advance(by: 1.0 / 60) } }
-        require(changed(frame(still), frame(silent)) > 500, "A gust should move the plants")
 
         silent.garden.close()
         for _ in 0..<120 { silent.advance(by: 1.0 / 60) }

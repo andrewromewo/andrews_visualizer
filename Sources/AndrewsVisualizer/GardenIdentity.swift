@@ -75,7 +75,8 @@ enum GardenGenre: String, CaseIterable {
     }
 }
 
-/// Which world a song gets. Depends only on the song's metadata, never on when or how it is played.
+/// Which world a song gets. Depends only on the song's details and its cover, if that came in time
+/// (see `Garden.setSong`), never on the position or the sound.
 struct GardenIdentity: Equatable {
     let album: UInt64
     let track: UInt64

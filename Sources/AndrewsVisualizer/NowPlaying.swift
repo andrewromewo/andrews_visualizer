@@ -10,12 +10,14 @@ struct Track: Equatable {
     var id = ""
     var bpm: Int?
 
-    /// True when only details differ, such as a corrected title or a genre that arrived late.
+    /// True when only details differ, such as a genre or an artist that arrived late.
     func isSameSong(as other: Track) -> Bool {
         let sameNames = title == other.title && artist == other.artist && album == other.album
         guard !id.isEmpty, !other.id.isEmpty else { return sameNames }
-        // Some streams keep one identifier while the songs change.
-        return id == other.id && (title == other.title || (artist == other.artist && album == other.album))
+        // Some streams keep one identifier while the songs change, often with no artist or album.
+        // So the title must match, and the other names may be missing but must not disagree.
+        func agree(_ a: String, _ b: String) -> Bool { a == b || a.isEmpty || b.isEmpty }
+        return id == other.id && title == other.title && agree(artist, other.artist) && agree(album, other.album)
     }
 
     /// Keeps details that a later, less complete reading of the same song left out.
@@ -45,7 +47,10 @@ final class NowPlaying: PlaybackControls {
 
     private(set) var state = State.stopped
     private(set) var track = Track()
-    var onTrack: ((Track, CGImage?) -> Void)?
+    /// A new song or a correction, sent without waiting for its cover. True if a cover is being looked for.
+    var onTrack: ((Track, Bool) -> Void)?
+    /// The result of each look for the current song's cover. Nil if there was none, though a later look may find it.
+    var onArtwork: ((Track, CGImage?) -> Void)?
     /// Sent with every reading, including the ones that find the same song. Can arrive before `onTrack`.
     var onTiming: ((Track, PlaybackTiming) -> Void)?
     /// Garden Mode reads more often, to notice seeks.
@@ -55,8 +60,15 @@ final class NowPlaying: PlaybackControls {
 
     private let queue = DispatchQueue(label: "visualizer.nowplaying")
     private var timer: Timer?
-    private var retries = 0
-    private var lastRead = Track()   // only touched on `queue`
+    /// Looks for a cover without holding up anything else, and replies on the main thread.
+    private let findArtwork: (Track, @escaping (CGImage?) -> Void) -> Void
+    private var looks = 0          // left for this song
+    private var request = 0        // the latest look; replies to older ones are dropped
+    private var isLooking = false
+
+    init(findArtwork: @escaping (Track, @escaping (CGImage?) -> Void) -> Void = NowPlaying.readArtwork) {
+        self.findArtwork = findArtwork
+    }
 
     func start() {
         DistributedNotificationCenter.default().addObserver(
@@ -142,23 +154,39 @@ final class NowPlaying: PlaybackControls {
             end tell
             """)
             let reading = Reading(output: result.output, error: result.error, at: CACurrentMediaTime())
-            DispatchQueue.main.async { self.state = reading.state }
+            DispatchQueue.main.async { self.handle(reading) }
+        }
+    }
 
-            guard let found = reading.track else { return }
-            let track = found.filled(from: lastRead)
-            if let timing = reading.timing { DispatchQueue.main.async { self.onTiming?(track, timing) } }
-            let changed = track != lastRead
-            if changed { retries = 3 }
-            else if retries > 0 { retries -= 1 }
-            else { return }
-            lastRead = track
-            let art = Self.artwork(of: track)
-            if art != nil { retries = 0 }
-            guard changed || art != nil else { return }
-            DispatchQueue.main.async {
-                self.track = track
-                self.onTrack?(track, art)
-            }
+    /// Main thread only.
+    func handle(_ reading: Reading) {
+        state = reading.state
+        guard let found = reading.track else { return }
+        let next = found.filled(from: track)
+        if let timing = reading.timing { onTiming?(next, timing) }
+        if next != track {
+            if !next.isSameSong(as: track) { isLooking = false }   // the old song's look no longer counts
+            track = next
+            looks = 4
+            onTrack?(next, true)
+        }
+        guard looks > 0, !isLooking else { return }
+        looks -= 1
+        isLooking = true
+        request += 1
+        let number = request
+        findArtwork(track) { [weak self] art in
+            guard let self, number == self.request, self.isLooking else { return }
+            self.isLooking = false
+            if art != nil { self.looks = 0 }
+            self.onArtwork?(self.track, art)
+        }
+    }
+
+    private static func readArtwork(of track: Track, then reply: @escaping (CGImage?) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            let art = artwork(of: track)
+            DispatchQueue.main.async { reply(art) }
         }
     }
 

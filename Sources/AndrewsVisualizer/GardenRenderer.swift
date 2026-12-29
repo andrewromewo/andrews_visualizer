@@ -13,7 +13,7 @@ private struct GardenUniforms {
     var skyLow = SIMD4<Float>.zero
     var ambient = SIMD4<Float>.zero
     var wind = SIMD4<Float>.zero
-    var gust = SIMD4<Float>.zero
+    var air = SIMD4<Float>.zero
     var right = SIMD4<Float>.zero
     var up = SIMD4<Float>.zero
     var style = SIMD4<Float>.zero
@@ -189,6 +189,8 @@ final class Garden {
     // The cover helps choose the place, so a new song waits briefly for it. Once the garden has
     // shown a place, a later cover only changes the colours.
     static let coverPatience = 3.0
+    /// Places from earlier listens. Nil in the checks and the demo.
+    var memory: GardenMemory?
     private var cover: SIMD3<Float>?
     private var selection: GardenSetting?
     private var coverWait = 0.0      // seconds left
@@ -219,6 +221,7 @@ final class Garden {
         isOpen = true
         guard coverWait <= 0 else { return }
         coverFixed = true
+        if song != Track() { memory?.remember(identity.setting, for: identity.track) }
         prepare()
     }
     func close() {
@@ -230,7 +233,7 @@ final class Garden {
     /// that a cover may still arrive.
     func setSong(_ next: Track, at now: Double = CACurrentMediaTime(),
                  cover: SIMD3<Float>? = nil, coverPending: Bool = false, selection: GardenSetting? = nil) {
-        let same = next.isSameSong(as: song)
+        let same = next.isSameSong(as: song), before = GardenIdentity(song).track
         song = next.filled(from: song)
         if !same {
             clock.reset(at: now)
@@ -239,8 +242,10 @@ final class Garden {
             coverWait = coverPending ? Self.coverPatience : 0
         }
         if let cover, !coverFixed { self.cover = cover }
-        if let selection { self.selection = selection }
-        if cover != nil || selection != nil || !coverPending { coverWait = 0 }
+        // A remembered place needs no cover. Look again only if a late detail changed which track this is.
+        let track = GardenIdentity(song).track
+        if let place = selection ?? (same && track == before ? nil : memory?.place(for: track)) { self.selection = place }
+        if cover != nil || self.selection != nil || !coverPending { coverWait = 0 }
         if let w = waiting, w.song.isSameSong(as: next) {
             clock.observe(w.timing)
             waiting = nil
@@ -259,7 +264,10 @@ final class Garden {
         // rebuilt with the same growth, so a replay that has them from the start looks the same.
         // `filled` only ever adds details, so a thinner reading cannot undo this.
         let complete = GardenIdentity(song, cover: cover, selection: selection)
-        if isOpen { coverFixed = true }
+        if isOpen {
+            coverFixed = true
+            memory?.remember(complete.setting, for: complete.track)
+        }
         guard complete != identity || undecided else { return }
         (identity, undecided) = (complete, false)
         if isOpen { prepare() }
@@ -271,7 +279,6 @@ final class Garden {
         if clock.observe(timing) { renewing = true }
     }
 
-    func gust() { motion.gust() }
     func drag(dx: Double, dy: Double) { camera.drag(dx: dx, dy: dy) }
     func scroll(_ amount: Double) { camera.scroll(amount) }
 
@@ -436,7 +443,7 @@ final class Garden {
         u.skyLow = SIMD4(light.skyLow, Float(motion.cloudPhase))
         u.ambient = SIMD4(light.ambient, motion.beat)
         u.wind = [Float(motion.windPhase), motion.energy, motion.bass, motion.mid]
-        u.gust = [motion.gustFront, motion.gustStrength, motion.treble, Float(time.truncatingRemainder(dividingBy: 3600))]
+        u.air = [motion.treble, Float(time.truncatingRemainder(dividingBy: 3600)), 0, 0]
         u.right = SIMD4(right, width)
         u.up = SIMD4(up, height)
         let identity = stage.world.identity

@@ -104,10 +104,8 @@ enum KeyboardChecks {
 
         press("a", 0, false)
         require(renderer.directing, "A should do nothing in the garden")
-        let gustAge = renderer.garden.motion.gustAge
         press("r", 15, true)
-        require(renderer.garden.motion.gustAge >= gustAge, "R should do nothing in the garden")
-        require(renderer.ripples && saved() == before, "The garden should not touch the saved settings")
+        require(renderer.ripples && saved() == before, "R should do nothing in the garden, and the garden should not touch the saved settings")
         press("i", 34, false)
         controls.log = []
         press(" ", 49, true)
@@ -173,6 +171,18 @@ enum KeyboardChecks {
         require(delegate.growthText == "Garden 50% grown", "A correction should keep the growth, got \(delegate.growthText)")
         delegate.receive(Track(title: "Two", artist: "A", album: "B", id: "2"), artwork: nil)
         require(delegate.growthText == "Garden growing", "Unknown timing should not show a percentage")
+
+        // Colours while a cover is being looked for.
+        func named(_ title: String) -> Track { Track(title: title, id: title) }
+        delegate.receive(named("Three"), artwork: GardenChecks.cover(0.2))
+        let old = renderer.coverMean
+        delegate.receive(named("Four"), artwork: nil, searching: true)
+        require(old != nil && renderer.coverMean == old, "The colours should hold while the next cover is on its way")
+        delegate.receive(named("Four"), artwork: GardenChecks.cover(0.8))
+        require(renderer.coverMean != nil && renderer.coverMean != old, "The new cover should replace the old one")
+        delegate.receive(named("Five"), artwork: nil, searching: true)
+        delegate.receive(named("Five"), artwork: nil)
+        require(renderer.coverMean == nil, "A song without a cover should not keep the last one")
         press("r", 15, false)
         require(!renderer.ripples, "R should toggle ripples again outside the garden")
     }

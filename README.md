@@ -49,7 +49,7 @@ cd andrews_visualizer
 This builds `build/Andrew's Visualizer.app` and opens it. On first launch macOS may ask for two permissions:
 
 - **System audio recording**, to follow the sound. Nothing is recorded or saved.
-- **Control of Music**, for the song title, artwork and playback keys.
+- **Control of Music**, for the song's details, artwork and position, and the playback keys.
 
 You can change both later in System Settings > Privacy & Security. The app is signed locally, so macOS may ask again after a rebuild.
 
@@ -59,12 +59,12 @@ Press `G` to visit a miniature city that grows into a garden over the course of 
 
 ![Garden Mode: ivy, flowers and trees covering a brick corner building on a floating street](docs/garden.jpg)
 
-- **Each track gets a place.** Genre suggests several settings. Dark covers favour evening skylines, bright ones favour sunny terraces, and Music’s tempo tag helps when available. Tracks on the same album can visit different places. The same track with the same details gets the same result. A new song waits up to three seconds for its cover, then keeps its place even if the cover comes later.
-- The basketball court has a 3% chance of appearing for a track, regardless of genre.
-- **The position decides the growth.** Streets are bare at the start and overgrown by the end. Join halfway and it is half grown. Seeking and pausing work as you would expect. If Music gives no position, the garden grows slowly by itself.
+- **Each track gets a place.** Its genre gives a shortlist, and the cover and Music's tempo tag tip the odds: dark covers toward the penthouse and neon, bright ones toward the villa, coast and courtyard, warm ones toward the lounge and café. Songs on the same album share colours and materials where a place allows, but can land in different places.
+- **It comes back.** The first time you hear a track in the garden, it waits up to three seconds for the cover before choosing. A cover that comes later only changes the colours. The app then remembers the place on this Mac, for up to 2,000 tracks, so the same track returns to it. If the genre, tempo or another detail arrives late on that first visit, the garden may be rebuilt behind mist and keeps its growth.
+- **The position decides the growth.** Everything is nearly bare at the start and in full leaf by the end. Some places grow wild, others stay tended or glow. Join halfway and it is half grown. Pausing freezes growth, and a seek shows within about two seconds. A song that repeats starts over through mist. If Music gives no position, the garden grows slowly by itself.
 - **The sound moves it.** Bass sways the branches, treble lights the pollen, and beats shake petals loose.
 
-[Skyline Penthouse](docs/penthouse.jpg) · [Rooftop Lounge](docs/lounge.jpg) · [Poolside Villa](docs/villa.jpg)
+There are thirteen places: [Skyline Penthouse](docs/penthouse.jpg), [Rooftop Lounge](docs/lounge.jpg), [Poolside Villa](docs/villa.jpg), Brownstones, Café Street, Stone Courtyard, Coastal Village, Reflecting Pools, Neon District, Rail Yard, Old Foundry, Farmstead and Basketball Court. The court is a rare find, with a 3% chance for any track.
 
 Director and ripples wait while you are in the garden, and pick up where they were when you leave.
 
@@ -97,18 +97,27 @@ Director compares the music with the rest of the song: calmer moments lean towar
 
 Normally, moving the pointer reveals the song title. With ripples on, move or drag across the window to leave a trail of small ripples. Use I for the title in this mode.
 
-Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene transitions, the newer scenes' response to sound, low sample rates and offscreen rendering. It also presses the scene, Director, ripple and playback keys in a real app window, without touching your music. The garden checks cover growth timing, repeatable worlds, song changes and rendering, using made-up songs.
+Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene transitions, the newer scenes' response to sound, low sample rates and offscreen rendering. It also presses the scene, Director, ripple and playback keys in a real app window, without touching your music. The garden checks cover growth timing, repeatable worlds, song changes, slow and late covers, remembered places, graphics failures and rendering, using made-up songs.
 
 ## How it works
 
 - `AudioTap.swift`: Core Audio process tap on Music
 - `Analyzer.swift`: FFT, log-spaced spectrum, automatic gain, beat detection
 - `Director.swift`: the scene list, and choosing scenes to suit the music
-- `NowPlaying.swift`: song, artwork and playback control through AppleScript
+- `NowPlaying.swift`: song, artwork, position and playback control through AppleScript
 - `Palette.swift`: picks colours from the cover
 - `Renderer.swift`, `Shaders.swift`: Metal drawing; the last 8.5 seconds of spectrum are kept in a texture that every scene reads
 
-- `Garden*.swift`: Garden Mode. `GardenIdentity` turns a song into seeds and a genre, `GardenGrowth` holds the song clock, movement and camera, `GardenKits` and `GardenArchitecture` build the neighbourhoods, `GardenGenerator` plants them, and `GardenRenderer` and `GardenShaders` draw them
+Garden Mode has its own files:
+
+- `GardenIdentity.swift`, `GardenSetting.swift`: turn a song into seeds, a genre, a place and a style of growth
+- `GardenMemory.swift`: remembers each track's place
+- `GardenKits.swift`, `GardenTerraces.swift`: lay out the places
+- `GardenArchitecture.swift`, `GardenMesh.swift`: the building parts and plant shapes they are made from
+- `GardenGenerator.swift`: plants each place and decides when everything grows
+- `GardenGrowth.swift`: the song clock, movement and camera
+- `GardenRenderer.swift`, `GardenShaders.swift`: which world is shown, and drawing it
+- `GardenFixture.swift`: made-up songs for pictures and the demo
 
 The app icon is drawn by `Icon/make-icon.swift`; run `Icon/make-icon.sh` to rebuild it.
 

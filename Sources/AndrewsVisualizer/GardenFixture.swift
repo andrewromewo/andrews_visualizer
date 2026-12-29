@@ -8,7 +8,7 @@ enum GardenFixture {
         Track(title: title, artist: "Nobody", album: album, genre: genre, id: "fixture-\(genre)-\(title)")
     }
 
-    /// Pictures of one world as it grows, every genre fully grown, and a song with no details.
+    /// One world as it grows, a song from every genre, and a song with no details. `save` adds every place.
     static let pictures: [(name: String, song: Track, progress: Double?)] =
         [0, 0.25, 0.5, 0.75, 1].map { ("Growth \(Int($0 * 100))", song("Jazz"), $0) }
             + GardenGenre.allCases.map { ("Genre \($0.rawValue)", song($0.rawValue == "hiphop" ? "Hip-Hop/Rap" : $0.rawValue), 0.8) }
@@ -45,9 +45,8 @@ enum GardenFixture {
         try log.write(to: folder.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
     }
 
-    /// `--garden-snapshots <folder>` saves the pictures and quits. `--garden-demo [genre]` opens the
-    /// garden with a song that loops every minute. Neither one listens to
-    /// Music or reads from it, though the playback keys still work in the demo.
+    /// `--garden-snapshots <folder>` saves the pictures and quits. `--garden-demo [genre or place]`
+    /// opens the garden with a song that loops every minute. Neither one listens to Music or reads from it, though the playback keys still work in the demo.
     static func startIfAsked(_ app: AppDelegate) -> Bool {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--garden-snapshots"), i + 1 < args.count {

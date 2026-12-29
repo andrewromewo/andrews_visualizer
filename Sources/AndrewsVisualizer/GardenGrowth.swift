@@ -98,12 +98,6 @@ struct GardenMotion {
     /// Accumulated, so a change in strength changes speed rather than jumping.
     private(set) var windPhase = 0.0
     private(set) var cloudPhase = 0.0
-    /// Seconds since the last gust.
-    private(set) var gustAge = 100.0
-
-    static let gustLife = 5.0
-
-    mutating func gust() { gustAge = 0 }
 
     mutating func advance(by dt: Double, bass b: Float, mid m: Float, treble t: Float, beat k: Float) {
         func clean(_ v: Float) -> Float { v.isFinite ? min(max(v, 0), 1) : 0 }
@@ -117,16 +111,8 @@ struct GardenMotion {
         ease(&energy, min(1, 1.6 * (clean(b) * 0.4 + clean(m) * 0.4 + clean(t) * 0.2)), 0.45)
         windPhase += dt * Double(0.7 + 1.3 * energy)
         cloudPhase += dt * Double(0.006 + 0.03 * energy)
-        gustAge += dt
         // Wrap where the shader's sines and noise repeat, so Float precision holds.
         if windPhase > 200 * 2 * .pi { windPhase -= 200 * 2 * .pi }
-    }
-
-    /// Distance the gust has travelled across the island, and how strong it still is.
-    var gustFront: Float { Float(-11 + gustAge * 7) }
-    var gustStrength: Float {
-        let left = Float(max(0, 1 - gustAge / Self.gustLife))
-        return left * left
     }
 }
 

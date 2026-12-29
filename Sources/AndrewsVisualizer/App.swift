@@ -63,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var hideStatusAt = Date.distantPast
     private var hideTitleAt = Date.distantPast
     private var playingSince: Date?
+    /// Set while the cover on show belongs to the song before.
+    private var oldCoverUntil: Date?
     private var awake: NSObjectProtocol?
     private(set) var inGarden = false
     private var showsGrowth = false
@@ -134,7 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
 
         renderer.onFrame = { [weak self] in self?.frameTick() }
-        music.onTrack = { [weak self] in self?.receive($0, artwork: $1) }
+        music.onTrack = { [weak self] in self?.receive($0, artwork: nil, searching: $1) }
+        music.onArtwork = { [weak self] in self?.receive($0, artwork: $1) }
         music.onTiming = { [weak self] in self?.renderer.garden.observe($1, of: $0) }
         renderer.garden.onFailure = { [weak self] error in
             NSLog("Garden Mode failed: %@", String(describing: error))
@@ -143,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if GardenFixture.startIfAsked(self) { return }
         if !isTest {
+            if !CommandLine.arguments.contains("--no-artwork") { renderer.garden.memory = GardenMemory() }
             music.start()
             tap.start()
         }
@@ -152,21 +156,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillTerminate(_ notification: Notification) { tap.stop() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// A new song, a correction to the current one, or its artwork arriving late.
-    func receive(_ track: Track, artwork: CGImage?) {
+    /// A new song, a correction to the current one, or the result of looking for its cover.
+    /// While `searching`, the last cover's colours stay for a moment rather than flashing to the standard ones.
+    func receive(_ track: Track, artwork: CGImage?, searching: Bool = false) {
         let sameSong = track.isSameSong(as: model.track)
         let ignoresCovers = CommandLine.arguments.contains("--no-artwork")
-        if artwork != nil || !sameSong {
-            renderer.setArtwork(ignoresCovers ? nil : artwork)
+        if artwork != nil && !ignoresCovers {
+            renderer.setArtwork(artwork)
+            oldCoverUntil = nil
+        } else if !sameSong && searching && !ignoresCovers {
+            oldCoverUntil = Date().addingTimeInterval(Garden.coverPatience)
+        } else if !sameSong || (oldCoverUntil != nil && !searching) {
+            dropCover()
         }
         if track != model.track || artwork != nil {
             model.track = track
-            renderer.garden.setSong(track, cover: renderer.coverMean, coverPending: !ignoresCovers && renderer.coverMean == nil)
+            let cover = oldCoverUntil == nil ? renderer.coverMean : nil
+            renderer.garden.setSong(track, cover: cover, coverPending: !ignoresCovers && cover == nil)
         }
         if !sameSong {
             renderer.trackChanged()
             showTitle(for: 6)
         }
+    }
+
+    private func dropCover() {
+        renderer.setArtwork(nil)
+        oldCoverUntil = nil
     }
 
     private func showTitle(for seconds: Double) {
@@ -176,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func frameTick() {
         let now = Date()
+        if let until = oldCoverUntil, now > until { dropCover() }
         if !model.status.isEmpty && now > hideStatusAt { model.status = "" }
         let playing = demoPlaying || music.state == .playing
         renderer.isPlaying = playing

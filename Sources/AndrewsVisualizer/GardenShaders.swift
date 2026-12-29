@@ -12,7 +12,7 @@ struct Uniforms {
     float4 skyLow;    // rgb, cloud drift
     float4 ambient;   // rgb, beat
     float4 wind;      // phase, breeze, bass, mid
-    float4 gust;      // front, strength, treble, seconds
+    float4 air;       // treble, seconds
     float4 right;     // camera right, width in pixels
     float4 up;        // camera up, height in pixels
     float4 style;     // surface wear, city skyline
@@ -203,7 +203,7 @@ Surface surface(BuiltOut in, constant Uniforms &u) {
         break;
     case 13: {  // water
         float2 w = floor(in.world.xz * 12.0) / 12.0;
-        float wave = noise(w * 2.2 + float2(u.gust.w * 0.22, u.wind.x * 0.12)) + noise(w * 4.5 - float2(u.wind.x * 0.2, u.gust.w * 0.15)) * 0.5;
+        float wave = noise(w * 2.2 + float2(u.air.y * 0.22, u.wind.x * 0.12)) + noise(w * 4.5 - float2(u.wind.x * 0.2, u.air.y * 0.15)) * 0.5;
         c = mix(c * 0.9, u.skyTop.rgb, 0.08 + 0.16 * wave);
         c += step(1.17 - 0.05 * u.wind.w, wave) * 0.28 * (1.0 - 0.5 * u.sunColor.w);
         s.mossy = 0.0;
@@ -302,9 +302,7 @@ float3 breeze(float3 p, constant Uniforms &u) {
     float slow = sin(phase + p.x * 0.45 + p.z * 0.3) + 0.5 * sin(phase * 1.7 + p.z * 0.8);
     float quick = sin(phase * 2.6 + p.x * 1.9 + p.y * 1.3) * 0.5 + sin(phase * 3.4 + p.z * 2.3) * 0.35;
     float strength = 0.22 + 0.75 * u.wind.y + 0.8 * u.wind.z;
-    float away = dot(p.xz, float2(0.86, 0.51)) - u.gust.x;
-    float gust = u.gust.y * exp(-away * away * 0.1) * (2.6 + 0.7 * sin(phase * 5.0 + p.y * 2.0));
-    float push = slow * strength + quick * (0.12 + 0.6 * u.wind.w) + gust;
+    float push = slow * strength + quick * (0.12 + 0.6 * u.wind.w);
     return float3(0.86, -0.12 * abs(push), 0.51) * push;
 }
 
@@ -337,7 +335,7 @@ float3 plantPosition(Part a, ShapeVertex v, bool stem, constant Uniforms &u, thr
     float lift = stem ? 0.0 : dot(offset, offset) > 0.0 ? length(offset) * v.facing.w : 0.0;
     p += wind * a.form.z * (min(height * height * 0.35, height) + lift);
     if (!stem) p += float3(sin(u.wind.x * 3.0 + a.form.y * 9.0 + v.facing.w * 2.0), cos(u.wind.x * 2.3 + a.form.y * 7.0), 0.4)
-                    * v.facing.w * a.form.x * g * whole * (0.012 + 0.05 * u.wind.w + 0.07 * u.gust.y);
+                    * v.facing.w * a.form.x * g * whole * (0.012 + 0.05 * u.wind.w);
     return p;
 }
 
@@ -398,7 +396,7 @@ fragment float4 skyFragment(SkyOut in [[stage_in]], constant Uniforms &u [[buffe
     c = mix(c, puff, back * 0.16);
     c = mix(c, puff, body * 0.3 * (1.0 - 0.55 * u.sunColor.w));
     float2 cellAt = floor(in.pos.xy / (cell * 2.0));
-    float star = step(0.9975, hash(cellAt)) * (0.5 + 0.5 * sin(u.gust.w * 1.3 + hash(cellAt + 4.0) * 40.0));
+    float star = step(0.9975, hash(cellAt)) * (0.5 + 0.5 * sin(u.air.y * 1.3 + hash(cellAt + 4.0) * 40.0));
     c += star * 0.7 * u.sunColor.w * (1.0 - y) * (1.0 - body);
     if (u.style.y > 0.5) {
         for (int i = 0; i < 2; ++i) {
@@ -422,7 +420,7 @@ struct MoteOut { float4 pos [[position]]; float2 uv; float4 color; float soft [[
 vertex MoteOut moteVertex(uint id [[vertex_id]], uint n [[instance_id]], constant Uniforms &u [[buffer(1)]]) {
     float2 corner = float2(id & 1, id >> 1) * 2.0 - 1.0;
     float a = hash(float2(n, 1.7)), b = hash(float2(n, 5.1)), c = hash(float2(n, 9.3));
-    float time = u.gust.w, size, alpha;
+    float time = u.air.y, size, alpha;
     float3 p, color;
     float grow = u.sun.w;
     float soft = 1.0;
@@ -432,13 +430,13 @@ vertex MoteOut moteVertex(uint id [[vertex_id]], uint n [[instance_id]], constan
         p += float3(sin(t * 5.0 + b * 9.0), sin(t * 7.0 + a * 12.0) * 0.6, cos(t * 4.0 + c * 7.0)) * 0.8;
         float glint = 0.5 + 0.5 * sin(time * (1.0 + 2.0 * c) + a * 40.0);
         float night = saturate(u.sunColor.w + u.skyTop.w * 0.5);
-        alpha = smoothstep(0.35, 0.8, grow) * (0.16 + 0.75 * u.gust.z * glint + 0.35 * night * glint * glint);
+        alpha = smoothstep(0.35, 0.8, grow) * (0.16 + 0.75 * u.air.x * glint + 0.35 * night * glint * glint);
         size = mix(0.035, 0.06, night);
         color = mix(float3(1.0, 0.94, 0.72), float3(0.8, 1.0, 0.45), night);
     } else if (n < 180) {     // petals on the wind
         float t = fract(time * (0.03 + 0.03 * a) + b);
         p = float3(-9.0 + 18.0 * t, 1.0 + 6.0 * c - 2.5 * t + 0.3 * sin(t * 30.0 + a * 9.0), a * 14.0 - 7.0 + sin(t * 9.0 + b * 6.0));
-        alpha = smoothstep(0.55, 0.9, grow) * smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.85, t) * step(a, 0.35 + 0.6 * u.wind.y + u.gust.y) * 0.9;
+        alpha = smoothstep(0.55, 0.9, grow) * smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.85, t) * step(a, 0.35 + 0.6 * u.wind.y) * 0.9;
         size = 0.06;
         color = mix(u.accent[n % 3].rgb, float3(1.0), 0.3);
         soft = 0.0;
