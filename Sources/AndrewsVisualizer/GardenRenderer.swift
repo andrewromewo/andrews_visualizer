@@ -246,7 +246,12 @@ final class Garden {
         if let cover, !coverFixed { self.cover = cover }
         // A remembered place needs no cover. Look again only if a late detail changed which track this is.
         let track = GardenIdentity(song).track
-        if let place = selection ?? (same && track == before ? nil : memory?.place(for: track)) { self.selection = place }
+        if let selection {
+            self.selection = selection
+        } else if !same || track != before {
+            // A cache miss for a newly identified recording must clear the earlier choice too.
+            self.selection = memory?.place(for: track)
+        }
         if cover != nil || self.selection != nil || !coverPending { coverWait = 0 }
         if let w = waiting, w.song.isSameSong(as: next) {
             clock.observe(w.timing)

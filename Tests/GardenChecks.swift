@@ -488,6 +488,17 @@ enum GardenChecks {
         let settled = try visit { $0.setSong(plain); $0.setSong(bare) }
         require(settled == GardenIdentity(bare).setting && GardenMemory(defaults: defaults).place(for: GardenIdentity(bare).track) == settled)
 
+        // A provisional match must not overwrite the choice for a newly identified recording.
+        let unidentified = Track(title: "One", artist: "A", album: "B", genre: "Jazz")
+        let remembered = GardenMemory(defaults: defaults)
+        remembered.remember(.farm, for: GardenIdentity(unidentified).track)
+        var recording = unidentified
+        recording.id = "SecondRecording"
+        let identified = GardenIdentity(recording)
+        let actual = try visit { $0.setSong(unidentified); $0.setSong(recording) }
+        require(actual == identified.setting && GardenMemory(defaults: defaults).place(for: identified.track) == identified.setting,
+                "A late identifier must not inherit the provisional place on a cache miss")
+
         let small = GardenMemory(defaults: defaults, limit: 2)
         for i in 1...3 { small.remember(.farm, for: UInt64(i)) }
         let read = GardenMemory(defaults: defaults)
