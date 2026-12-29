@@ -2,7 +2,7 @@
 
 ## 1.1 — The Garden Update
 
-[Garden Mode](README.md#garden-mode) is feature complete. Release preparation covers playback in Music, full-screen viewing and regression testing across all nine scenes.
+Released. [Garden Mode](README.md#garden-mode) grows a miniature city into a garden over each song. See the [release notes](docs/releases/1.1.md).
 
 ## 1.2 — The Spotify Update
 
