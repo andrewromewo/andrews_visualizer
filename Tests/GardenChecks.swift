@@ -8,6 +8,7 @@ enum GardenChecks {
         checkIdentity()
         checkPlayerReplies()
         checkWorlds()
+        checkCoast()
         checkLight()
         checkMotionAndCamera()
         checkSway()
@@ -148,6 +149,23 @@ enum GardenChecks {
     }
 
     private static func bytes<T>(_ values: [T]) -> Data { values.withUnsafeBytes { Data($0) } }
+
+    private static func checkCoast() {
+        for seed in 0..<12 {
+            var plan = GardenRandom(UInt64(seed))
+            var site = Site(faces: plan)
+            site.ground(.coast, walk: (.paving, Site.pale), road: (.asphalt, Site.dark), soil: Site.pale, random: &plan)
+            let surface = Site.level(.water)
+            let edges = site.mesh.vertices.filter {
+                $0.facing.y == 0 && $0.place.y == surface && $0.place.w == GardenMaterial.water.rawValue
+            }
+            require(!edges.isEmpty && edges.allSatisfy { $0.surface.w > 0 }, "Open water needs visible sides")
+            for v in site.mesh.vertices where v.place.z > 4 && v.place.y <= surface {
+                require(v.place.w != GardenMaterial.concrete.rawValue, "No concrete along the exposed sea")
+                require(v.place.w != GardenMaterial.metal.rawValue, "Keep pipe outlets on land")
+            }
+        }
+    }
 
     private static func checkWorlds() {
         for place in GardenSetting.allCases {

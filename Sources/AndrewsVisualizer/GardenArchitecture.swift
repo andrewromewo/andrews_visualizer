@@ -84,7 +84,8 @@ struct Site {
     mutating func ground(_ layout: Layout, walk: (GardenMaterial, Paint), road: (GardenMaterial, Paint), soil: Paint,
                          field: Bool = false, random: inout GardenRandom) {
         self.layout = layout
-        let n = Self.half
+        let n = Self.half, shore = 4
+        let seabed = Self.level(.water) - 0.72
         tiles = []
         for z in -n..<n {
             for x in -n..<n {
@@ -94,7 +95,7 @@ struct Site {
                 switch layout {
                 case .street: if (2...4).contains(z) { kind = .road }
                 case .corner: if (2...4).contains(z) || (3...5).contains(x) { kind = .road }
-                case .coast: kind = z >= 4 ? .water : z >= 2 ? .soil : .walk
+                case .coast: kind = z >= shore ? .water : z >= 2 ? .soil : .walk
                 case .square: break
                 }
                 tiles.append(kind)
@@ -108,7 +109,9 @@ struct Site {
         for z in 0...2 * n {
             for x in 0...2 * n {
                 let p = SIMD2(Float(x - n), Float(z - n)) / Float(n), r = min(1, simd_length(p) * 0.86)
-                depth.append(-(0.75 + 3.4 * (1 - r * r) + random.range(-0.35, 0.65)))
+                let base = -(0.75 + 3.4 * (1 - r * r) + random.range(-0.35, 0.65))
+                // Keep the underside below the water even at the shallow corners.
+                depth.append(layout == .coast && z - n >= shore ? min(base, seabed - 0.16) : base)
             }
         }
         func below(_ x: Int, _ z: Int) -> Vec3 { [Float(x), depth[(z + n) * (2 * n + 1) + x + n], Float(z)] }
@@ -130,12 +133,15 @@ struct Site {
                 mesh.triangle(a, c, d, .earth, earth.lit(0.72))
                 for (nx, nz, p, q) in [(0, 1, d, c), (0, -1, b, a), (1, 0, c, b), (-1, 0, a, d)] {
                     let normal = Vec3(Float(nx), 0, Float(nz)), next = tile(cell: x + nx, z + nz)
-                    let bottom: Float = next.map(Self.level) ?? y - 0.34
+                    let bottom: Float = next.map(Self.level) ?? (kind == .water ? seabed : y - 0.34)
                     if bottom < y {
-                        mesh.quad([p.x, bottom, p.z], [q.x, bottom, q.z], [q.x, y, q.z], [p.x, y, p.z], .concrete, Self.cement, normal: normal)
+                        // Continue the sea and sandy bank down the cut instead of capping them with pavement.
+                        let natural = kind == .water || (layout == .coast && kind == .soil)
+                        mesh.quad([p.x, bottom, p.z], [q.x, bottom, q.z], [q.x, y, q.z], [p.x, y, p.z],
+                                  natural ? material : .concrete, natural ? paint : Self.cement, normal: normal)
                     }
                     if next == nil {
-                        mesh.quad(p, q, [q.x, y - 0.34, q.z], [p.x, y - 0.34, p.z], .earth, earth, normal: normal)
+                        mesh.quad(p, q, [q.x, bottom, q.z], [p.x, bottom, p.z], .earth, earth, normal: normal)
                     }
                 }
             }
@@ -144,6 +150,8 @@ struct Site {
             let s: Float = random.chance(0.5) ? 1 : -1, t = random.range(-4.5, 4.5), y = random.range(-0.95, -0.6), r = random.range(0.1, 0.2)
             let paint = random.chance(0.5) ? Self.rust : Self.cement, out = random.range(6.7, 7.35)
             let alongX = random.chance(0.5)
+            // Keep pipe outlets on land, clear of the exposed water column.
+            if layout == .coast && (alongX ? t + r * 1.35 >= Float(shore) : s > 0) { continue }
             func point(_ distance: Float) -> Vec3 { alongX ? [s * distance, y, t] : [t, y, s * distance] }
             // Bury the shaft end inside the collar so only one cap faces the camera.
             mesh.rod(point(4), point(out - 0.06), r, .metal, paint)

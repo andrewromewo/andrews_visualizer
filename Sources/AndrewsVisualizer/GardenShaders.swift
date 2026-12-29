@@ -204,6 +204,17 @@ Surface surface(BuiltOut in, constant Uniforms &u) {
     case 13: {  // water
         float2 w = floor(in.world.xz * 12.0) / 12.0;
         float wave = noise(w * 2.2 + float2(u.air.y * 0.22, u.wind.x * 0.12)) + noise(w * 4.5 - float2(u.wind.x * 0.2, u.air.y * 0.15)) * 0.5;
+        if (abs(in.normal.y) < 0.5 && in.size.y > 0.1) {
+            // Use the same ripples at the waterline, then lose light with depth.
+            float depth = saturate(1.0 - in.uv.y / in.size.y);
+            float glint = smoothstep(0.65, 1.2, wave);
+            c = mix(c * 1.14, float3(0.025, 0.20, 0.32), depth * 0.88);
+            c += float3(0.04, 0.18, 0.18) * glint * (1.0 - depth);
+            c += float3(0.26, 0.36, 0.33) * (1.0 - smoothstep(0.03, 0.11, depth)) * (0.4 + glint);
+            s.glow = 0.47;
+            s.mossy = 0.0;
+            break;
+        }
         c = mix(c * 0.9, u.skyTop.rgb, 0.08 + 0.16 * wave);
         c += step(1.17 - 0.05 * u.wind.w, wave) * 0.28 * (1.0 - 0.5 * u.sunColor.w);
         s.mossy = 0.0;
