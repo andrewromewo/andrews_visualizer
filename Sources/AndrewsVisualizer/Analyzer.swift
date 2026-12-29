@@ -14,6 +14,8 @@ final class Analyzer {
     private(set) var treble: Float = 0
     /// Jumps to 1 on a kick, then decays.
     private(set) var beat: Float = 0
+    /// True for the one update in which a snare or clap lands.
+    private(set) var snare = false
 
     private let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))!
     private var window = [Float](repeating: 0, count: size)
@@ -25,6 +27,8 @@ final class Analyzer {
     private var ceiling: Float = -30   // dB; follows the loudness of the music
     private var bassAverage: Float = 0
     private var sinceBeat: Float = 1
+    private var crackAverage: Float = 0
+    private var sinceSnare: Float = 1
 
     init() { vDSP_hann_window(&window, vDSP_Length(Self.size), Int32(vDSP_HANN_DENORM)) }
     deinit { vDSP_destroy_fftsetup(setup) }
@@ -80,6 +84,13 @@ final class Analyzer {
             sinceBeat = 0
         }
         bassAverage += (bass - bassAverage) * (1 - exp(-dt * 4))
+
+        // A snare is a burst of noise from about 1 to 5 kHz: above the kick, below most of the hi-hat.
+        let crack = mean(143..<212)
+        sinceSnare += dt
+        snare = crack > crackAverage * 1.3 + 0.04 && sinceSnare > 0.22
+        if snare { sinceSnare = 0 }
+        crackAverage += (crack - crackAverage) * (1 - exp(-dt * 4))
     }
 
     private static func frequency(_ band: Float) -> Float { 35 * pow(14000 / 35, band / Float(bands)) }

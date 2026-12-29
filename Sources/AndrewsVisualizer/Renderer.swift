@@ -51,6 +51,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     var onFrame: (() -> Void)?
     private var fade = SceneFade()
     var scene: VisualScene { fade.destination }
+    /// A separate mode that covers the scenes. They keep their place underneath.
+    let garden: Garden
 
     private let samples: SampleBuffer
     private let queue: MTLCommandQueue
@@ -90,6 +92,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var hasArt = false
     private var palette = Palette.standard
     private var paletteGoal = Palette.standard
+    var coverMean: SIMD3<Float>? { paletteGoal.coverMean }
     private let composite: MTLRenderPipelineState
     private var targets: [VisualScene: MTLTexture] = [:]
     private var row = 0.0
@@ -106,6 +109,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         self.device = device
         self.queue = queue
         self.samples = samples
+        garden = Garden(device: device, output: Self.pixelFormat)
 
         let library = try device.makeLibrary(source: shaderSource, options: nil)
         let d = MTLRenderPipelineDescriptor()
@@ -135,6 +139,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func trackChanged() { director = Director() }
+
+    /// For pictures: skip the blend into a new cover's colours.
+    func settlePalette() { palette = paletteGoal }
 
     func setArtwork(_ image: CGImage?) {
         oldArt = hasArt ? art : nil
@@ -180,7 +187,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if analyzer.beat == 1 { drops = [Float(time), drops.x, drops.y, drops.z] }
         let bands = SIMD4(analyzer.treble, analyzer.mid, analyzer.bass, analyzer.beat)
         currents += (bands - currents) * Float(1 - exp(-dt * 2.4))
-        if directing && isPlaying {
+        if directing && isPlaying && !garden.isOpen {
             let activity = analyzer.bass * 0.4 + analyzer.mid * 0.4 + analyzer.treble * 0.2
             if let next = director.update(scene: scene, dt: dt, loudnessDB: analyzer.loudnessDB,
                                           activity: activity, beat: analyzer.beat) {
@@ -193,6 +200,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if isPlaying { spin += dt * 2 * .pi * (100.0 / 3) / 60 }   // 33 1/3 rpm
         fade.advance(by: dt)
         palette.approach(paletteGoal, amount: 1 - exp(-Float(dt) * 2.5))
+        garden.advance(by: dt, playing: isPlaying, analyzer: analyzer)
 
         let before = Int(row)
         row += dt * Self.rowsPerSecond
@@ -237,9 +245,13 @@ final class Renderer: NSObject, MTKViewDelegate {
     // the final composite is tied to the window's drawable.
     private func encode(_ pass: MTLRenderPassDescriptor, size: CGSize, into commands: MTLCommandBuffer) -> Bool {
         // Skip contributions that round to zero in the 8-bit output.
-        let active = VisualScene.allCases.filter { fade.weights[$0.rawValue] >= 0.5 / 255 }
+        // The garden goes first. If it cannot be drawn, this frame shows the scenes instead.
+        let planted = garden.weight > 0 && garden.encode(into: commands, size: size, palette: palette)
+        if garden.weight > 0 && !planted { garden.drawingFailed() }
+        let covered = planted ? garden.weight : 0
+        let active = VisualScene.allCases.filter { fade.weights[$0.rawValue] * (1 - covered) >= 0.5 / 255 }
         for layer in targets.keys where !active.contains(layer) { targets[layer] = nil }
-        if let only = active.first, active.count == 1, only.drawableSize(for: size) == size {
+        if covered == 0, let only = active.first, active.count == 1, only.drawableSize(for: size) == size {
             targets.removeAll()
             return encodeScene(only, pass: pass, size: size, into: commands)
         }
@@ -265,11 +277,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.setRenderPipelineState(composite)
         for layer in active {
-            var params = SIMD4<Float>(Float(size.width), Float(size.height), fade.weights[layer.rawValue], 0)
+            var params = SIMD4<Float>(Float(size.width), Float(size.height), fade.weights[layer.rawValue] * (1 - covered), 0)
             encoder.setFragmentBytes(&params, length: MemoryLayout.size(ofValue: params), index: 0)
             encoder.setFragmentTexture(targets[layer], index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
+        if planted { garden.composite(with: encoder, size: size) }
         encoder.endEncoding()
         return true
     }
@@ -289,6 +302,9 @@ final class Renderer: NSObject, MTKViewDelegate {
               let commands = queue.makeCommandBuffer() else { return }
         let actual = CGSize(width: drawable.texture.width, height: drawable.texture.height)
         guard encode(pass, size: actual, into: commands) else { return }
+        if garden.weight > 0 {   // the graphics chip can also give up later, for example out of memory
+            commands.addCompletedHandler { [garden] in if $0.status == .error { garden.drawingFailed() } }
+        }
         commands.present(drawable)
         commands.commit()
     }
