@@ -53,7 +53,7 @@ This builds `build/Andrew's Visualizer.app` and opens it. On first launch macOS 
 - **System audio recording**, to follow the sound. Nothing is recorded or saved.
 - **Control of Music or Spotify**, for the song's details, artwork and position, and the playback keys. It asks once for each app you use.
 
-Spotify needs its Mac app, not the web player. Spotify shares album covers as web links, so the visualizer downloads each cover from Spotify. With Music it never goes online.
+Spotify needs its Mac app, not the web player. Spotify shares album covers as web links, so the visualizer downloads each cover from Spotify. In Garden Mode it also looks up each Spotify song's genre by sending the artist and title to Apple's public song search. You can turn that off in the Scene menu. With Music it never goes online.
 
 You can change both later in System Settings > Privacy & Security. The app is signed locally, so macOS may ask again after a rebuild.
 
@@ -79,9 +79,9 @@ Press `G` to visit a miniature city that grows into a garden over the course of 
 - **The position decides the growth.** Everything is nearly bare at the start and in full leaf by the end. Some places grow wild, others stay tended or glow. Join halfway and it is half grown. Pausing freezes growth, and a seek shows within about two seconds. A song that repeats starts over through mist. If the player gives no position, the garden grows slowly by itself.
 - **The sound moves it.** Plants sway once every eight beats and ease into tempo changes. The garden uses the song's BPM tag in Music when available, estimates the tempo from steady snares or kicks otherwise, and settles into a gentle breeze when there’s no clear pulse. Bass deepens the sway, treble lights the pollen, and beats shake petals loose.
 
-Spotify does not share genres or tempo tags with other apps. Its songs draw from a general mix of places, with the cover tipping the odds, and the sway follows the drums. A song can get a different place in each app.
+Spotify does not share genres or tempo tags with other apps. While you are in the garden, the app looks up each new Spotify song's genre with Apple's public song search, sending only the artist and title, and remembers the answer on this Mac. Turn off **Look Up Spotify Genres** in the Scene menu to stop this. Without a genre, a song can land in any of the places. The sway follows the drums. A song can get a different place in each app.
 
-There are thirteen places: [Skyline Penthouse](docs/penthouse.jpg), [Rooftop Lounge](docs/lounge.jpg), [Poolside Villa](docs/villa.jpg), Brownstones, Café Street, Stone Courtyard, Coastal Village, Reflecting Pools, Neon District, Rail Yard, Old Foundry, Farmstead and Basketball Court. The court is a rare find, with a 3% chance for any track.
+There are fourteen places: [Skyline Penthouse](docs/penthouse.jpg), [Rooftop Lounge](docs/lounge.jpg), [Poolside Villa](docs/villa.jpg), Brownstones, Café Street, Stone Courtyard, Coastal Village, Reflecting Pools, Neon District, Rail Yard, Old Foundry, Farmstead, Country Town and Basketball Court. The court is a rare find, with a 3% chance for any track.
 
 Director and ripples wait while you are in the garden, and pick up where they were when you leave.
 
@@ -121,6 +121,7 @@ Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene tr
 - `AudioTap.swift`: Core Audio process tap on Music and Spotify
 - `Analyzer.swift`: FFT, log-spaced spectrum, automatic gain, beat detection
 - `Director.swift`: the scene list, and choosing scenes to suit the music
+- `GenreLookup.swift`: finds the genres of Spotify songs for the garden
 - `Player.swift`: the supported apps and how they differ
 - `NowPlaying.swift`: song, artwork, position and playback control through AppleScript
 - `Palette.swift`: picks colours from the cover
@@ -130,7 +131,7 @@ Garden Mode has its own files:
 
 - `GardenIdentity.swift`, `GardenSetting.swift`: turn a song into seeds, a genre, a place and a style of growth
 - `GardenMemory.swift`: remembers each track's place
-- `GardenKits.swift`, `GardenTerraces.swift`: lay out the places
+- `GardenKits.swift`, `GardenTerraces.swift`, `GardenTown.swift`: lay out the places
 - `GardenArchitecture.swift`, `GardenMesh.swift`: the building parts and plant shapes they are made from
 - `GardenGenerator.swift`: plants each place and decides when everything grows
 - `GardenGrowth.swift`: the song clock, movement and camera

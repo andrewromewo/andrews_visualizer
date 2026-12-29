@@ -16,6 +16,7 @@ enum GardenChecks {
         try checkCovers()
         try checkMemory()
         checkArtworkRequests()
+        try checkGenres()
         try checkFailures()
         try checkPictures()
         if let folder = ProcessInfo.processInfo.environment["GARDEN_SHOTS"] {
@@ -96,6 +97,10 @@ enum GardenChecks {
             require(courts.allSatisfy { GardenSetting.pick(for: genre, seed: UInt64($0), bpm: 140, cover: .zero) == .court })
             let places = (0..<128).map { GardenSetting.pick(for: genre, seed: UInt64($0), bpm: nil, cover: nil) }
             require(Set(places).subtracting([.court]).count >= 3)
+        }
+        let anywhere = (0..<1000).map { GardenSetting.pick(for: .other, seed: UInt64($0), bpm: nil, cover: nil) }
+        for place in GardenSetting.allCases where place != .court {
+            require((40...130).contains(anywhere.filter { $0 == place }.count), "Songs without a genre should visit \(place) as often as anywhere")
         }
         for label in ["R&B/Soul", "Hip-Hop/Rap", "Jazz", "Funk", "Neo Soul"] {
             let choices = (1...100).map { i -> GardenSetting in
@@ -541,6 +546,68 @@ enum GardenChecks {
         for i in 3..<7 { asked[i].reply(nil); read("Three") }
         require(asked.count == 7, "The looking should stop after four tries, got \(asked.count - 3)")
         print("Artwork requests passed")
+    }
+
+    static func genreReply(_ songs: [(artist: String, title: String, genre: String)]) -> Data {
+        try! JSONSerialization.data(withJSONObject: ["results": songs.map { ["artistName": $0.artist, "trackName": $0.title, "primaryGenreName": $0.genre] }])
+    }
+
+    private static func checkGenres() throws {
+        let suite = "GenreChecks-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func song(_ title: String, id: String = "spotify:track:1", player: Player = .spotify) -> Track { Track(player: player, title: title, artist: "Beyoncé", id: id) }
+
+        require(GenreLookup.plain("Song (feat. Someone) - 2011 Remaster") == "Song" && GenreLookup.plain("(Untitled)") == "(Untitled)")
+        let url = GenreLookup.search(for: song("Rock & Roll - Live"))!.absoluteString
+        require(url.hasPrefix("https://itunes.apple.com/search?") && url.contains("%26") && !url.contains("Live"), "Got \(url)")
+        let mixed = genreReply([("Tribute Band", "Halo", "Karaoke"), ("Beyonce", "Other", "Pop"), ("Beyoncé", "Halo (Live)", "R&B/Soul")])
+        require(GenreLookup.genre(in: mixed, for: song("Halo")) == "R&B/Soul", "The same song by the same artist should win")
+        require(GenreLookup.genre(in: genreReply([("Tribute Band", "Halo", "Karaoke")]), for: song("Halo")) == "", "Another artist's genre should not count")
+        require(GenreLookup.genre(in: Data("oops".utf8), for: song("Halo")) == nil)
+
+        var asked = 0, answer: Data? = nil
+        func lookup() -> GenreLookup { GenreLookup(defaults: defaults) { _, reply in asked += 1; reply(answer) } }
+        func find(_ track: Track) -> String? {
+            var result: String??
+            let genres = lookup()
+            genres.find(track) { result = .some($0) }
+            withExtendedLifetime(genres) { while result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) } }
+            return result!
+        }
+        require(lookup().isOn, "The lookup should be on by default")
+        for other in [song("Halo", player: .music), song("Ad", id: "spotify:ad:1"), song("Mine", id: "spotify:local:1"), song("")] {
+            require(!lookup().wants(other), "\(other.id) should not be sent")
+        }
+        require(find(song("Halo")) == nil && asked == 1 && lookup().wants(song("Halo")), "A failed search should be tried again")
+        answer = mixed
+        require(find(song("Halo")) == "R&B/Soul" && asked == 2)
+        require(lookup().known(song("Halo")) == "R&B/Soul" && find(song("Halo")) == nil && asked == 2, "An answer should be remembered, not asked for again")
+        answer = genreReply([])
+        require(find(song("Unknown", id: "spotify:track:2")) == nil && lookup().known(song("Unknown", id: "spotify:track:2")) == "" && asked == 3)
+        lookup().isOn = false
+        require(!lookup().wants(song("New", id: "spotify:track:3")) && find(song("New", id: "spotify:track:3")) == nil && asked == 3, "Nothing should be sent when switched off")
+        require(lookup().known(song("Halo")) == "R&B/Soul")
+
+        // In the garden: wait briefly for the genre, and replace a place remembered from before it was known.
+        let renderer = try Renderer(samples: SampleBuffer()), garden = renderer.garden
+        garden.memory = GardenMemory(defaults: defaults)
+        func run(_ seconds: Double) { for _ in 0..<Int(seconds * 60) { garden.finishWork(); renderer.advance(by: 1.0 / 60) } }
+        let plain = song("Garden", id: "spotify:track:4")
+        var known = plain
+        known.genre = "Country"
+        garden.memory!.remember(.neon, for: GardenIdentity(plain).track)
+        garden.setSong(plain)
+        garden.setSong(plain, genrePending: true)
+        garden.open()
+        run(1)
+        require(garden.shown == nil, "The garden should wait for the genre")
+        garden.setSong(known)
+        run(2)
+        require(garden.shown?.identity == GardenIdentity(known) && garden.mistiness == 0, "The genre should choose the place")
+        garden.setSong(song("Slow", id: "spotify:track:5"), genrePending: true)
+        run(6)
+        require(garden.shown?.identity == GardenIdentity(song("Slow", id: "spotify:track:5")) && garden.mistiness == 0, "A slow lookup should not hold up the garden")
+        print("Genre lookup passed")
     }
 
     private static func checkFailures() throws {

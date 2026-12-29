@@ -38,6 +38,7 @@ enum GardenKits {
         case .foundry: foundry(&s, &look, &plan, &props)
         case .coast: coast(&s, &look, &plan, &props)
         case .farm: farm(&s, &look, &plan, &props)
+        case .town: town(&s, &look, &plan, &props)
         }
     }
 
@@ -74,6 +75,9 @@ enum GardenKits {
         case .farm:
             return Flora(leaf: [[0.34, 0.47, 0.18], [0.42, 0.52, 0.2], [0.27, 0.4, 0.16]], grass: [0.68, 0.62, 0.28],
                          flowers: [Paint(0.98, 0.76, 0.12), white, Paint(0.9, 0.45, 0.25).album(0, 0.4)], moss: [0.4, 0.46, 0.18], vines: 0.6, meadow: 2, sunflowers: true, clusters: 0.15)
+        case .town:
+            return Flora(leaf: [[0.36, 0.47, 0.2], [0.44, 0.52, 0.22], [0.28, 0.4, 0.18]], grass: [0.52, 0.56, 0.25],
+                         flowers: [Paint(0.98, 0.72, 0.2), Paint(0.9, 0.4, 0.3).album(0, 0.45), white], moss: [0.42, 0.46, 0.2], vines: 1.2, meadow: 2.1, sunflowers: true, clusters: 0.45)
         }
     }
 
@@ -87,6 +91,7 @@ enum GardenKits {
         case .pond: return Mood(skyTop: [0.5, 0.65, 0.72], skyLow: [0.86, 0.88, 0.84], sun: [0.96, 0.94, 0.86])
         case .coast: return Mood(skyTop: [0.3, 0.64, 0.82], skyLow: [0.99, 0.85, 0.65])
         case .railway: return Mood(skyTop: [0.5, 0.57, 0.66], skyLow: [0.95, 0.76, 0.58])
+        case .town: return Mood(skyTop: [0.36, 0.5, 0.74], skyLow: [1, 0.72, 0.48], sun: [1, 0.84, 0.62], night: 0.15)
         case .farm: return Mood(skyTop: [0.45, 0.66, 0.85], skyLow: [1, 0.85, 0.6])
         default: return Mood()
         }

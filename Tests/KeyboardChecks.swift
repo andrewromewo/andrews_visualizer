@@ -183,6 +183,38 @@ enum KeyboardChecks {
         delegate.receive(named("Five"), artwork: nil, searching: true)
         delegate.receive(named("Five"), artwork: nil)
         require(renderer.coverMean == nil, "A song without a cover should not keep the last one")
+
+        // Genres are looked up only in the garden, and only while the setting is on.
+        let suite = "GenreMenu-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var searches = 0
+        delegate.genres = GenreLookup(defaults: defaults) { _, reply in
+            searches += 1
+            reply(GardenChecks.genreReply([("Singer", "Any", "Country")]))
+        }
+        func spotify(_ n: Int) -> Track { Track(player: .spotify, title: "S\(n)", artist: "Singer", id: "spotify:track:\(n)") }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        delegate.receive(spotify(1), artwork: GardenChecks.cover(0.5))
+        settle()
+        require(!delegate.inGarden && searches == 0, "Songs outside the garden should not be looked up")
+        press("g", 5, false)
+        settle()
+        require(searches == 1 && renderer.garden.identity.genre == .country, "Entering the garden should find the genre")
+        delegate.receive(spotify(2), artwork: GardenChecks.cover(0.5))
+        settle()
+        require(searches == 2 && renderer.garden.identity.genre == .country)
+        let menu = NSApp.mainMenu!.items.compactMap(\.submenu).first { $0.title == "Scene" }!
+        menu.update()
+        let at = menu.indexOfItem(withTitle: "Look Up Spotify Genres")
+        require(at > 1 && menu.items[at].state == .on && menu.items[at - 1].title.contains("Apple") && menu.items[at - 2].title.contains("genre") && !menu.items[at - 1].isEnabled,
+                "The setting should be on, with its explanation above it")
+        menu.performActionForItem(at: at)
+        delegate.receive(spotify(3), artwork: GardenChecks.cover(0.5))
+        settle()
+        menu.update()
+        require(searches == 2 && menu.items[at].state == .off, "Switching it off should stop the lookups")
+        press("g", 5, false)
+        delegate.genres = nil
         press("r", 15, false)
         require(!renderer.ripples, "R should toggle ripples again outside the garden")
     }

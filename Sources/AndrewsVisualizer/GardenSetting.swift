@@ -14,6 +14,7 @@ enum GardenSetting: String, CaseIterable {
     case railway = "Rail Yard"
     case foundry = "Old Foundry"
     case farm = "Farmstead"
+    case town = "Country Town"
     case court = "Basketball Court"
 
     /// Start with overlapping shortlists. Bias the draw with stable musical and
@@ -36,9 +37,10 @@ enum GardenSetting: String, CaseIterable {
         case .ambient: options = [(.pond, 55), (.villa, 25), (.penthouse, 20)]
         case .classical: options = [(.arcade, 60), (.villa, 20), (.pond, 20)]
         case .reggae: options = [(.coast, 55), (.villa, 25), (.lounge, 20)]
-        case .country: options = [(.farm, 60), (.cafe, 20), (.railway, 20)]
+        case .country: options = [(.farm, 45), (.town, 40), (.railway, 15)]
         case .metal: options = [(.foundry, 55), (.railway, 25), (.neon, 20)]
-        case .other: options = [(.villa, 20), (.penthouse, 20), (.cafe, 20), (.lounge, 20), (.coast, 10), (.brownstone, 10)]
+        // Nothing to go on, as with every Spotify song, so anywhere is possible.
+        case .other: options = allCases.filter { $0 != .court }.map { ($0, 10) }
         }
         for i in options.indices {
             let place = options[i].0
