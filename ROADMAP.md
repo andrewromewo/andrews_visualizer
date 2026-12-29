@@ -6,7 +6,7 @@ Released. [Garden Mode](README.md#garden-mode) grows a miniature city into a gar
 
 ## 1.2 — The Spotify Update
 
-- [ ] **Spotify support** — Follow whichever of Music and Spotify is playing. Built in [PR #1](https://github.com/andrewromewo/andrews_visualizer/pull/1), including Garden Mode. Needs testing with the real Spotify app, including switching players.
+Feature complete and in final review. Follows whichever of Music and Spotify is playing, finds genres for Spotify songs in the garden, and adds the Country Town. See the [release notes](docs/releases/1.2.md).
 
 ## Later
 

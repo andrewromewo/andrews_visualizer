@@ -4,7 +4,7 @@
 
 A full-screen visualizer for Music and Spotify on the Mac. It follows whichever one is playing, listens only to those two apps (not the microphone, not anything else) and takes its colours from the album artwork.
 
-**[1.1 — The Garden Update](docs/releases/1.1.md)** · Press `G` to watch a [miniature city](#garden-mode) grow into a garden as your song plays.
+**[1.2 — The Spotify Update](docs/releases/1.2.md)** · Now follows Spotify as well as Music. Press `G` to watch a [miniature city](#garden-mode) grow into a garden as your song plays.
 
 ![Skyline: Salesforce Tower on the left, a striped sun, and the Golden Gate Bridge on the right, reflected in the bay](docs/skyline.png)
 
@@ -81,7 +81,7 @@ Press `G` to visit a miniature city that grows into a garden over the course of 
 
 Spotify does not share genres or tempo tags with other apps. While you are in the garden, the app looks up each new Spotify song's genre with Apple's public song search, sending only the artist and title, and remembers the answer on this Mac. Turn off **Look Up Spotify Genres** in the Scene menu to stop this. Without a genre, a song can land in any of the places. The sway follows the drums. A song can get a different place in each app.
 
-There are fourteen places: [Skyline Penthouse](docs/penthouse.jpg), [Rooftop Lounge](docs/lounge.jpg), [Poolside Villa](docs/villa.jpg), Brownstones, Café Street, Stone Courtyard, Coastal Village, Reflecting Pools, Neon District, Rail Yard, Old Foundry, Farmstead, Country Town and Basketball Court. The court is a rare find, with a 3% chance for any track.
+There are fourteen places: [Skyline Penthouse](docs/penthouse.jpg), [Rooftop Lounge](docs/lounge.jpg), [Poolside Villa](docs/villa.jpg), Brownstones, Café Street, Stone Courtyard, Coastal Village, Reflecting Pools, Neon District, Rail Yard, Old Foundry, Farmstead, [Country Town](docs/town.jpg) and Basketball Court. The court is a rare find, with a 3% chance for any track.
 
 Director and ripples wait while you are in the garden, and pick up where they were when you leave.
 
