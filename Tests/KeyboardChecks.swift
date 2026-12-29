@@ -209,6 +209,24 @@ enum KeyboardChecks {
         delegate.receive(spotify(2), artwork: GardenChecks.cover(0.5))
         settle()
         require(searches == 2 && renderer.garden.identity.genre == .country)
+
+        // Leaving a song and coming straight back starts a second search while the first is still out.
+        let usual = delegate.genres
+        for (n, first, second) in [(11, false, true), (12, true, false)] {
+            var replies: [(Data?) -> Void] = []
+            delegate.genres = GenreLookup(defaults: defaults) { replies.append($1) }
+            let found = GardenChecks.genreReply([("Singer", "Any", "Country")])
+            delegate.receive(spotify(n), artwork: GardenChecks.cover(0.5))
+            delegate.receive(Track(player: .music, title: "Between", artist: "Other"), artwork: GardenChecks.cover(0.5))
+            delegate.receive(spotify(n), artwork: GardenChecks.cover(0.5))
+            require(replies.count == 2)
+            replies[0](first ? found : nil)
+            settle()
+            replies[1](second ? found : nil)
+            settle()
+            require(renderer.garden.identity.genre == .country, "Either search should be able to set the genre, whichever fails")
+        }
+        delegate.genres = usual
         let menu = NSApp.mainMenu!.items.compactMap(\.submenu).first { $0.title == "Scene" }!
         menu.update()
         let at = menu.indexOfItem(withTitle: "Look Up Spotify Genres")
