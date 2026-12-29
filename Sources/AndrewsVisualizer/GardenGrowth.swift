@@ -88,54 +88,70 @@ enum GardenGrowth {
     }
 }
 
+/// The steady gap between hits of one drum, or nil while the hits are uneven.
+struct DrumPulse {
+    private(set) var gap: Double?
+    private var gaps: [Double] = []
+    private var age: Double?       // since the last hit
+    private var doubt = 0.0        // since the gaps last agreed
+
+    mutating func advance(by dt: Double, hit: Bool) {
+        doubt += dt
+        if let a = age { age = a + dt }
+        // A short fill should not lose the beat, but a real change should.
+        if doubt > 6 { gap = nil }
+        if let a = age, a > 4 { self = DrumPulse() }
+        guard hit else { return }
+        if let a = age {
+            gaps.append(a)
+            if gaps.count > 7 { gaps.removeFirst() }
+            let median = gaps.sorted()[gaps.count / 2]
+            let steady = gaps.filter { abs($0 - median) < median * 0.08 }
+            if steady.count >= 5, (0.3...2.2).contains(median) {
+                gap = steady.reduce(0, +) / Double(steady.count)
+                doubt = 0
+            }
+        }
+        age = 0
+    }
+}
+
 /// One slow cycle over eight beats. Follow the song clock without snapping on a seek.
 struct GardenSway {
     private(set) var beats = 0.0
     private var rate = 1.25    // beats per second in a quiet garden
     private var drift = 0.0
-    private var elapsed: Double?
-    private var intervals: [Double] = []
-    private var estimate: Double?
+    private var snares = DrumPulse(), kicks = DrumPulse()
+    private(set) var estimate: Double?    // beats per second
     private var pulse: Double?
+    private var sincePulse = 0.0
     var phase: Float { Float(beats * .pi / 4) }
 
     // Keep the plants moving continuously as one song gives way to the next.
     mutating func forgetTempo() {
-        elapsed = nil
-        intervals.removeAll(keepingCapacity: true)
-        estimate = nil
-        pulse = nil
+        (snares, kicks) = (DrumPulse(), DrumPulse())
+        (estimate, pulse) = (nil, nil)
     }
 
-    mutating func advance(by dt: Double, bpm: Int?, position: Double?, playing: Bool, kick: Bool) {
+    mutating func advance(by dt: Double, bpm: Int?, position: Double?, playing: Bool, kick: Bool, snare: Bool = false) {
         var target = 1.25
         var reference: Double?
         if !playing {
-            if elapsed != nil { forgetTempo() }
+            forgetTempo()
         } else if let bpm, (30...240).contains(bpm) {
             target = Double(bpm) / 60
             if let position { reference = position * target }
         } else {
-            // Untagged songs need a few consistent kicks before changing pace.
-            if let age = elapsed {
-                elapsed = age + dt
-                if age + dt > 4 { forgetTempo() }
-            }
-            if kick {
-                if let gap = elapsed, (0.30...1.2).contains(gap) {
-                    intervals.append(gap)
-                    if intervals.count > 7 { intervals.removeFirst() }
-                    let sorted = intervals.sorted()
-                    let median = sorted[sorted.count / 2]
-                    let steady = sorted.filter { abs($0 - median) < median * 0.1 }
-                    estimate = steady.count >= 4 ? Double(steady.count) / steady.reduce(0, +) : nil
-                }
-                elapsed = 0
-                pulse = beats.rounded()
-            }
-            if let estimate, let pulse, let elapsed {
+            // Snares usually keep steadier time than kicks. If neither is steady, stay with the quiet pace.
+            snares.advance(by: dt, hit: snare)
+            kicks.advance(by: dt, hit: kick)
+            estimate = (snares.gap ?? kicks.gap).map(tempo)
+            sincePulse += dt
+            if estimate == nil { pulse = nil }
+            else if snares.gap != nil ? snare : kick { (pulse, sincePulse) = (beats.rounded(), 0) }
+            if let estimate {
                 target = estimate
-                reference = pulse + elapsed * estimate
+                if let pulse { reference = pulse + sincePulse * estimate }
             }
         }
 
@@ -150,6 +166,14 @@ struct GardenSway {
         }
         drift += (correction - drift) * (1 - exp(-dt / 0.5))
         beats = (beats + step * (1 + drift)).truncatingRemainder(dividingBy: 8)
+    }
+
+    /// A drum may land on every beat, or every second or fourth. Pick the reading between about
+    /// 69 and 138 BPM, or the one nearest the last estimate, so a song near the edge does not flip.
+    /// Fast songs sway at half speed, which still fits and suits a garden better than double.
+    private func tempo(_ gap: Double) -> Double {
+        let middle = estimate ?? 1.15 * 2.0.squareRoot()
+        return exp2((log2(middle * gap)).rounded()) / gap
     }
 }
 

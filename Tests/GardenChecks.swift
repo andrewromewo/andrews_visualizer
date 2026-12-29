@@ -260,6 +260,44 @@ enum GardenChecks {
             _ = travel(25, nil, playing: false)
             require(near(travel(4, nil, playing: false), 5, 0.01), "A pause should settle into a quiet breeze")
         }
+
+        // Hits in beats within a four-beat bar, and the tempo the sway should settle on.
+        func settled(_ bpm: Double, kicks: [Double], snares: [Double]) -> Double? {
+            var sway = GardenSway()
+            for frame in 1...3600 {
+                func hit(_ drum: [Double]) -> Bool {
+                    let now = Double(frame) / 60 * bpm / 60, last = Double(frame - 1) / 60 * bpm / 60
+                    return drum.contains { floor((now - $0) / 4) > floor((last - $0) / 4) }
+                }
+                sway.advance(by: 1.0 / 60, bpm: nil, position: nil, playing: true, kick: hit(kicks), snare: hit(snares))
+            }
+            return sway.estimate.map { $0 * 60 }
+        }
+        for bpm in [70.0, 85, 95, 120] {
+            for kicks in [[0, 1.5, 2], [0, 0.75, 2.5]] {
+                require(near(settled(bpm, kicks: kicks, snares: [1, 3]) ?? 0, bpm, 1), "The snare should set the pace at \(bpm)")
+                require(settled(bpm, kicks: kicks, snares: []) == nil, "Uneven kicks should not set a pace at \(bpm)")
+            }
+            require(near(settled(bpm, kicks: [0, 2], snares: []) ?? 0, bpm, 1), "Kicks on 1 and 3 should give the full tempo at \(bpm)")
+        }
+        require(near(settled(174, kicks: [0, 2.5], snares: [1, 3]) ?? 0, 87, 1), "Very fast songs should sway at half speed")
+
+        // The same through real sound: kicks on 1, 2.5 and 3, noise bursts on 2 and 4, at 90 BPM.
+        let buffer = SampleBuffer(), analyzer = Analyzer()
+        var noise = GardenRandom(3), sway = GardenSway(), snares = 0
+        for frame in 0..<1800 {
+            buffer.write((0..<735).map { i in
+                let beat = (Double(frame * 735 + i) / 44100 * 1.5).truncatingRemainder(dividingBy: 4)
+                func since(_ hits: [Double]) -> Double { hits.map { (beat - $0 + 4).truncatingRemainder(dividingBy: 4) }.min()! / 1.5 }
+                let k = since([0, 1.5, 2]), s = since([1, 3])
+                return Float(0.8 * exp(-k * 14) * sin(k * 320)) + Float(0.35 * exp(-s * 16)) * noise.range(-1, 1)
+            })
+            analyzer.update(from: buffer, dt: 1.0 / 60)
+            if analyzer.snare { snares += 1 }
+            sway.advance(by: 1.0 / 60, bpm: nil, position: nil, playing: true, kick: analyzer.beat == 1, snare: analyzer.snare)
+        }
+        require((20...25).contains(snares), "Expected about 22 snares, heard \(snares)")
+        require(near((sway.estimate ?? 0) * 60, 90, 1.5), "The heard snare should set the pace, got \((sway.estimate ?? 0) * 60)")
         print("Garden sway passed")
     }
 

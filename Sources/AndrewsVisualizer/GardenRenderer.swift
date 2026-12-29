@@ -348,7 +348,7 @@ final class Garden {
         collect()
         guard isOpen || opacity > 0 else { return }
         motion.advance(by: dt, bass: analyzer.bass, mid: analyzer.mid, treble: analyzer.treble, beat: analyzer.beat)
-        sway.advance(by: dt, bpm: song.bpm, position: clock.position(at: now), playing: playing, kick: analyzer.beat == 1)
+        sway.advance(by: dt, bpm: song.bpm, position: clock.position(at: now), playing: playing, kick: analyzer.beat == 1, snare: analyzer.snare)
         camera.advance(by: dt)
 
         let goal = Float(clock.progress(at: now))
