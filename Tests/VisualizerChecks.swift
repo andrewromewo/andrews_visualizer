@@ -121,6 +121,74 @@ struct VisualizerChecks {
         try checkFades()
         try checkAudioResponse()
 
+        typealias Reading = NowPlaying.Reading
+        func pick(_ music: NowPlaying.State?, _ spotify: NowPlaying.State?, current: Player?) -> Player? {
+            let readings = [music.map { Reading(player: .music, state: $0) }, spotify.map { Reading(player: .spotify, state: $0) }]
+            return NowPlaying.choose(from: readings.compactMap { $0 }, current: current)?.player
+        }
+        require(pick(nil, nil, current: .music) == nil)
+        require(pick(.paused, .playing, current: .music) == .spotify)
+        require(pick(.playing, .paused, current: .spotify) == .music)
+        require(pick(.playing, .playing, current: .spotify) == .spotify)
+        require(pick(.paused, .paused, current: .spotify) == .spotify)
+        require(pick(.stopped, .paused, current: nil) == .spotify)
+        require(pick(.noAccess, .playing, current: .music) == .spotify)
+        require(pick(.paused, nil, current: .spotify) == .music)
+        func spotify(_ parts: [String], error: String = "") -> Reading {
+            Reading(output: parts.joined(separator: "\u{1F}"), error: error, at: 7, from: .spotify)
+        }
+        let song = spotify(["playing", "Song", "Artist", "Album", "Various", "spotify:track:1", "12,5", "200000", "https://example.com/a.jpg"])
+        require(song.state == .playing && song.track == Track(player: .spotify, title: "Song", artist: "Artist", album: "Album", albumArtist: "Various",
+                                                              id: "spotify:track:1", artworkLink: "https://example.com/a.jpg"))
+        require(song.timing == PlaybackTiming(position: 12.5, duration: 200, observedAt: 7), "Spotify's length is in milliseconds")
+        let bare = spotify(["paused", "Song", "", "", "missing value", "spotify:local:1", "0", "", "missing value"])
+        require(bare.state == .paused && bare.track?.albumArtist == "" && bare.track?.artworkLink == "" && bare.timing?.duration == nil)
+        require(spotify([""], error: "Not authorized (-1743)").state == .noAccess)
+
+        // Switching apps mid-listen, with a slow cover from the first.
+        var asked: [(track: Track, reply: (CGImage?) -> Void)] = [], covers: [Player] = []
+        let following = NowPlaying { asked.append(($0, $1)) }
+        following.onArtwork = { track, _ in covers.append(track.player) }
+        following.handle(song)
+        var other = Reading(player: .music, state: .playing)
+        other.track = Track(title: "Song", artist: "Artist", album: "Album")   // the same names, but another app
+        following.handle(other)
+        require(following.player == .music && following.track.artworkLink.isEmpty && asked.count == 2)
+        asked[0].reply(nil)
+        require(covers.isEmpty, "A cover from the app left behind should be dropped")
+        asked[1].reply(nil)
+        require(covers == [.music])
+
+        // Music takes over before it can name a song: nothing of Spotify's may linger or arrive late.
+        var told: [Track] = []
+        asked = []; covers = []
+        let switching = NowPlaying { asked.append(($0, $1)) }
+        switching.onTrack = { track, _ in told.append(track) }
+        switching.onArtwork = { track, _ in covers.append(track.player) }
+        switching.handle(song)
+        switching.handle(Reading(player: .music, state: .playing))
+        require(told.count == 2 && told[1] == Track(player: .music) && switching.track.isBlank, "The old song should be cleared at once")
+        asked[0].reply(nil)
+        switching.handle(Reading(player: .music, state: .playing))
+        require(covers.isEmpty && asked.count == 1 && told.count == 2, "A late cover should be dropped, and nothing looked up without a song")
+        switching.handle(other)
+        require(told.last == other.track && asked.count == 2)
+        switching.handle(Reading(player: .music, state: .notRunning))
+        require(switching.track == other.track, "The last song should stay when its app quits")
+
+        // Only the followed app is heard.
+        func heard(_ music: NowPlaying.State?, _ spotify: NowPlaying.State?, current: Player?) -> Player? {
+            let readings = [music.map { Reading(player: .music, state: $0) }, spotify.map { Reading(player: .spotify, state: $0) }].compactMap { $0 }
+            return NowPlaying.source(from: readings, chosen: NowPlaying.choose(from: readings, current: current))
+        }
+        require(heard(.playing, .playing, current: .spotify) == .spotify && heard(.playing, .playing, current: .music) == .music)
+        require(heard(.paused, .playing, current: .music) == .spotify && heard(.paused, .paused, current: .music) == .music)
+        require(heard(.playing, .noAccess, current: nil) == .music)
+        require(heard(.paused, .noAccess, current: .music) == nil && heard(.noAccess, .noAccess, current: nil) == nil && heard(nil, nil, current: nil) == nil)
+        require(NowPlaying.download("http://example.com/a.jpg") == nil)
+        require(Player.spotify.owns(process: "com.spotify.client.helper") && !Player.music.owns(process: "com.apple.MusicOther"))
+        print("Player choice passed")
+
         let buffer = SampleBuffer()
         buffer.sampleRate = 22050
         buffer.write((0..<4096).map { Float(sin(Double($0) * 0.05)) })

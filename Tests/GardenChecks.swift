@@ -1,3 +1,4 @@
+import simd
 import AppKit
 
 /// Everything here uses made-up songs and timing.
@@ -9,6 +10,7 @@ enum GardenChecks {
         checkPlayerReplies()
         checkWorlds()
         checkCoast()
+        checkFlatTops()
         checkLight()
         checkMotionAndCamera()
         checkSway()
@@ -16,6 +18,7 @@ enum GardenChecks {
         try checkCovers()
         try checkMemory()
         checkArtworkRequests()
+        try checkGenres()
         try checkFailures()
         try checkPictures()
         if let folder = ProcessInfo.processInfo.environment["GARDEN_SHOTS"] {
@@ -97,6 +100,10 @@ enum GardenChecks {
             let places = (0..<128).map { GardenSetting.pick(for: genre, seed: UInt64($0), bpm: nil, cover: nil) }
             require(Set(places).subtracting([.court]).count >= 3)
         }
+        let anywhere = (0..<1000).map { GardenSetting.pick(for: .other, seed: UInt64($0), bpm: nil, cover: nil) }
+        for place in GardenSetting.allCases where place != .court {
+            require((40...130).contains(anywhere.filter { $0 == place }.count), "Songs without a genre should visit \(place) as often as anywhere")
+        }
         for label in ["R&B/Soul", "Hip-Hop/Rap", "Jazz", "Funk", "Neo Soul"] {
             let choices = (1...100).map { i -> GardenSetting in
                 let track = GardenFixture.song(label, title: "Song \(i)")
@@ -117,13 +124,13 @@ enum GardenChecks {
 
     private static func checkPlayerReplies() {
         func read(_ parts: [String], error: String = "") -> NowPlaying.Reading { .init(output: parts.joined(separator: "\u{1F}"), error: error, at: 7) }
-        require(read(["playing","T","A","B","AA","Jazz","ID","12","200","82"]).track?.bpm == 82)
-        let full = read(["playing", "T", "A", "B", "AA", "Jazz", "ID", "12,5", "200.0"])
+        require(read(["playing","T","A","B","AA","ID","12","200","Jazz","82"]).track?.bpm == 82)
+        let full = read(["playing", "T", "A", "B", "AA", "ID", "12,5", "200.0", "Jazz", "0"])
         require(full.state == .playing && full.track == Track(title: "T", artist: "A", album: "B", albumArtist: "AA", genre: "Jazz", id: "ID"))
         require(full.timing == PlaybackTiming(position: 12.5, duration: 200, observedAt: 7), "A decimal comma should be understood")
-        let sparse = read(["paused", "T", "", "", "", "", "", "", "missing value"])
+        let sparse = read(["paused", "T", "", "", "", "", "", "missing value", "", ""])
         require(sparse.state == .paused && sparse.track == Track(title: "T") && sparse.timing?.duration == nil && sparse.timing?.position == nil)
-        require(read(["playing", "", "", "", "", "", "", "1", "2"]).track == nil, "A reply without a song should not invent one")
+        require(read(["playing", "", "", "", "", "", "1", "2", "", ""]).track == nil, "A reply without a song should not invent one")
         require(read(["stopped"]).state == .stopped && read(["notrunning"]).state == .notRunning)
         require(read([""], error: "error -1743").state == .noAccess && read([""], error: "other").state == .stopped)
 
@@ -149,6 +156,38 @@ enum GardenChecks {
     }
 
     private static func bytes<T>(_ values: [T]) -> Data { values.withUnsafeBytes { Data($0) } }
+
+    /// Two flat tops at the same height flicker where they overlap, as on a chimney and its collar.
+    private static func checkFlatTops() {
+        typealias Top = (corners: [SIMD2<Float>], y: Float, face: SIMD4<Float>, material: Float)
+        func inside(_ p: SIMD2<Float>, _ t: [SIMD2<Float>]) -> Bool {
+            let s = (0..<3).map { i -> Float in let a = t[i], b = t[(i + 1) % 3]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) }
+            return s.allSatisfy { $0 > 1e-4 } || s.allSatisfy { $0 < -1e-4 }
+        }
+        for place in GardenSetting.allCases {
+            for title in ["One", "Two", "Three"] {
+                let world = GardenWorld(GardenIdentity(GardenFixture.song("Jazz", title: title), selection: place))
+                var tops: [Top] = []
+                for i in stride(from: 0, to: world.indices.count, by: 3) {
+                    let v = (0..<3).map { world.vertices[Int(world.indices[i + $0])] }
+                    let (p, q, r) = (v[0].place, v[1].place, v[2].place)
+                    let area = abs((q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x)) / 2
+                    guard v[0].facing.y > 0.99999, p.y > 0.4, area > 0.004 else { continue }   // too small to notice
+                    tops.append((v.map { [$0.place.x, $0.place.z] }, v[0].place.y, v[0].paint, v[0].place.w))
+                }
+                tops.sort { $0.y < $1.y }
+                for (i, a) in tops.enumerated() {
+                    let p = (a.corners[0] + a.corners[1] + a.corners[2]) / 3
+                    for b in tops[(i + 1)...].prefix(while: { $0.y - a.y < 0.002 }) + tops[..<i].reversed().prefix(while: { a.y - $0.y < 0.002 })
+                    where a.material != b.material || simd_distance(a.face, b.face) > 0.01 {
+                        guard inside(p, b.corners), !tops.contains(where: { $0.y > a.y + 0.002 && inside(p, $0.corners) }) else { continue }
+                        require(false, "Two tops flicker in \(place) \(title) at \(p), \(a.y)")
+                    }
+                }
+            }
+        }
+        print("Garden flat tops passed")
+    }
 
     private static func checkCoast() {
         for seed in 0..<12 {
@@ -521,7 +560,7 @@ enum GardenChecks {
         music.onTrack = { log.append("track \($0.title) \($1)") }
         music.onArtwork = { log.append("cover \($0.title) \($1 != nil)") }
         func read(_ title: String, genre: String = "") {
-            music.handle(.init(output: ["playing", title, "", "", "", genre, "S", "1", "200", ""].joined(separator: "\u{1F}"), error: "", at: 1))
+            music.handle(.init(output: ["playing", title, "", "", "", "S", "1", "200", genre, ""].joined(separator: "\u{1F}"), error: "", at: 1))
         }
         read("One", genre: "Jazz")
         require(log == ["track One true"] && asked.count == 1, "A song should not wait for its cover")
@@ -541,6 +580,76 @@ enum GardenChecks {
         for i in 3..<7 { asked[i].reply(nil); read("Three") }
         require(asked.count == 7, "The looking should stop after four tries, got \(asked.count - 3)")
         print("Artwork requests passed")
+    }
+
+    static func genreReply(_ songs: [(artist: String, title: String, genre: String)]) -> Data {
+        try! JSONSerialization.data(withJSONObject: ["results": songs.map { ["artistName": $0.artist, "trackName": $0.title, "primaryGenreName": $0.genre] }])
+    }
+
+    private static func checkGenres() throws {
+        let suite = "GenreChecks-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func song(_ title: String, id: String = "spotify:track:1", player: Player = .spotify) -> Track { Track(player: player, title: title, artist: "Beyoncé", id: id) }
+
+        require(GenreLookup.plain("Song (feat. Someone) - 2011 Remaster") == "Song" && GenreLookup.plain("(Untitled)") == "(Untitled)")
+        let url = GenreLookup.search(for: song("Rock & Roll - Live"))!.absoluteString
+        require(url.hasPrefix("https://itunes.apple.com/search?") && url.contains("%26") && !url.contains("Live"), "Got \(url)")
+        let mixed = genreReply([("Tribute Band", "Halo", "Karaoke"), ("Beyonce", "Other", "Pop"), ("Beyoncé", "Halo (Live)", "R&B/Soul")])
+        require(GenreLookup.genre(in: mixed, for: song("Halo")) == "R&B/Soul", "The same song by the same artist should win")
+        require(GenreLookup.genre(in: genreReply([("Tribute Band", "Halo", "Karaoke")]), for: song("Halo")) == "", "Another artist's genre should not count")
+        require(GenreLookup.genre(in: Data("oops".utf8), for: song("Halo")) == nil)
+        func genre(_ artist: String, _ title: String, _ reply: (String, String, String)) -> String? {
+            GenreLookup.genre(in: genreReply([reply]), for: Track(player: .spotify, title: title, artist: artist, id: "spotify:track:1"))
+        }
+        require(genre("Art", "Song", ("The Carters", "Song", "Hip-Hop/Rap")) == "", "Part of a name is another artist")
+        require(genre("The Carters", "Song", ("Art", "Song", "Jazz")) == "")
+        require(genre("Art", "Song", ("Art", "Other", "Jazz")) == "Jazz", "Another song by the same artist will do")
+        require(genre("Art", "Song", ("Someone & Art", "Song", "Jazz")) == "Jazz" && genre("Art", "Song", ("Bob feat. Art", "Song", "Jazz")) == "Jazz")
+        require(genre("Art", "Song", ("Someone & Art", "Other", "Jazz")) == "", "A shared credit counts only for the same song")
+
+        var asked = 0, answer: Data? = nil
+        func lookup() -> GenreLookup { GenreLookup(defaults: defaults) { _, reply in asked += 1; reply(answer) } }
+        func find(_ track: Track) -> String? {
+            var result: String??
+            let genres = lookup()
+            genres.find(track) { result = .some($0) }
+            withExtendedLifetime(genres) { while result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) } }
+            return result!
+        }
+        require(lookup().isOn, "The lookup should be on by default")
+        for other in [song("Halo", player: .music), song("Ad", id: "spotify:ad:1"), song("Mine", id: "spotify:local:1"), song("")] {
+            require(!lookup().wants(other), "\(other.id) should not be sent")
+        }
+        require(find(song("Halo")) == nil && asked == 1 && lookup().wants(song("Halo")), "A failed search should be tried again")
+        answer = mixed
+        require(find(song("Halo")) == "R&B/Soul" && asked == 2)
+        require(lookup().known(song("Halo")) == "R&B/Soul" && find(song("Halo")) == nil && asked == 2, "An answer should be remembered, not asked for again")
+        answer = genreReply([])
+        require(find(song("Unknown", id: "spotify:track:2")) == nil && lookup().known(song("Unknown", id: "spotify:track:2")) == "" && asked == 3)
+        lookup().isOn = false
+        require(!lookup().wants(song("New", id: "spotify:track:3")) && find(song("New", id: "spotify:track:3")) == nil && asked == 3, "Nothing should be sent when switched off")
+        require(lookup().known(song("Halo")) == "R&B/Soul")
+
+        // In the garden: wait briefly for the genre, and replace a place remembered from before it was known.
+        let renderer = try Renderer(samples: SampleBuffer()), garden = renderer.garden
+        garden.memory = GardenMemory(defaults: defaults)
+        func run(_ seconds: Double) { for _ in 0..<Int(seconds * 60) { garden.finishWork(); renderer.advance(by: 1.0 / 60) } }
+        let plain = song("Garden", id: "spotify:track:4")
+        var known = plain
+        known.genre = "Country"
+        garden.memory!.remember(.neon, for: GardenIdentity(plain).track)
+        garden.setSong(plain)
+        garden.setSong(plain, genrePending: true)
+        garden.open()
+        run(1)
+        require(garden.shown == nil, "The garden should wait for the genre")
+        garden.setSong(known)
+        run(2)
+        require(garden.shown?.identity == GardenIdentity(known) && garden.mistiness == 0, "The genre should choose the place")
+        garden.setSong(song("Slow", id: "spotify:track:5"), genrePending: true)
+        run(6)
+        require(garden.shown?.identity == GardenIdentity(song("Slow", id: "spotify:track:5")) && garden.mistiness == 0, "A slow lookup should not hold up the garden")
+        print("Genre lookup passed")
     }
 
     private static func checkFailures() throws {

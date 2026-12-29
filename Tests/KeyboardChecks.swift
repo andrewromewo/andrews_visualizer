@@ -183,6 +183,118 @@ enum KeyboardChecks {
         delegate.receive(named("Five"), artwork: nil, searching: true)
         delegate.receive(named("Five"), artwork: nil)
         require(renderer.coverMean == nil, "A song without a cover should not keep the last one")
+
+        // Genres are looked up only in the garden, and only while the setting is on.
+        let suite = "GenreMenu-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var searches = 0
+        delegate.genres = GenreLookup(defaults: defaults) { _, reply in
+            searches += 1
+            reply(GardenChecks.genreReply([("Singer", "Any", "Country")]))
+        }
+        func spotify(_ n: Int) -> Track { Track(player: .spotify, title: "S\(n)", artist: "Singer", id: "spotify:track:\(n)") }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        delegate.receive(spotify(1), artwork: GardenChecks.cover(0.5))
+        settle()
+        require(!delegate.inGarden && searches == 0, "Songs outside the garden should not be looked up")
+        delegate.receive(Track(player: .music), artwork: nil)   // Music took over and has not named a song
+        press("g", 5, false)
+        settle()
+        require(searches == 0 && renderer.coverMean == nil, "The song left behind in Spotify should not be looked up")
+        press("g", 5, false)
+        delegate.receive(spotify(1), artwork: GardenChecks.cover(0.5))
+        press("g", 5, false)
+        settle()
+        require(searches == 1 && renderer.garden.identity.genre == .country, "Entering the garden should find the genre")
+        delegate.receive(spotify(2), artwork: GardenChecks.cover(0.5))
+        settle()
+        require(searches == 2 && renderer.garden.identity.genre == .country)
+
+        // Leaving a song and coming straight back starts a second search while the first is still out.
+        // Any genre found must reach the garden and be remembered, in either order.
+        let usual = delegate.genres, between = Track(player: .music, title: "Between", artist: "Other", genre: "Jazz")
+        var replies: [(Data?) -> Void] = []
+        func found(_ genre: String) -> Data { GardenChecks.genreReply([("Singer", "Any", genre)]) }
+        func remembered(_ n: Int) -> String? { GenreLookup(defaults: defaults) { _, _ in }.known(spotify(n)) }
+        func garden() -> GardenIdentity { renderer.garden.identity }
+        func hear(_ track: Track) { delegate.receive(track, artwork: GardenChecks.cover(0.5)) }
+        func answer(_ i: Int, _ data: Data?) { replies[i](data); settle() }
+        let country = found("Country"), nothing = GardenChecks.genreReply([])
+        let cases: [(older: Data?, newer: Data?, kept: String?)] = [
+            (nil, country, "Country"), (country, nil, "Country"), (nothing, country, "Country"), (country, nothing, "Country"),
+            (nothing, nil, ""), (nil, nothing, ""), (nothing, nothing, ""), (nil, nil, nil)]
+        var n = 10
+        for (i, test) in cases.enumerated() {
+            for order in [[0, 1], [1, 0]] {
+                n += 1
+                replies = []
+                delegate.genres = GenreLookup(defaults: defaults) { replies.append($1) }
+                hear(spotify(n)); hear(between); hear(spotify(n))
+                require(replies.count == 2)
+                for k in order { answer(k, k == 0 ? test.older : test.newer) }
+                let label = "case \(i), order \(order)"
+                require((garden().genre == .country) == (test.kept == "Country"), "Wrong genre in the garden, \(label)")
+                require(remembered(n) == test.kept && delegate.genres!.known(spotify(n)) == test.kept, "Wrong genre remembered, \(label)")
+                require(delegate.genres!.wants(spotify(n)) == (test.kept == nil), "Only failures should be tried again, \(label)")
+            }
+        }
+
+        // Coming back after one search found nothing must not stop the other from helping.
+        replies = []
+        delegate.genres = GenreLookup(defaults: defaults) { replies.append($1) }
+        hear(spotify(51)); hear(between); hear(spotify(51))
+        answer(0, nothing)
+        hear(between); hear(spotify(51))
+        answer(1, country)
+        require(garden().genre == .country && remembered(51) == "Country")
+
+        // Answers for a song left behind are remembered, but never touch the garden.
+        for (next, own) in [(between, 0), (spotify(61), 1)] {
+            replies = []
+            delegate.genres = GenreLookup(defaults: defaults) { replies.append($1) }
+            let old = 60 + own * 10
+            hear(spotify(old)); hear(between); hear(spotify(old)); hear(next)
+            require(replies.count == 2 + own)
+            let before = garden()
+            answer(0, nil); answer(1, country)
+            require(garden() == before && remembered(old) == "Country", "A song left behind should not change the garden")
+            if own == 1 {
+                answer(2, found("Jazz"))
+                require(garden().genre == .jazz && remembered(61) == "Jazz")
+            }
+        }
+
+        // A late genre keeps the growth, with the usual mist while the place changes.
+        replies = []
+        delegate.genres = GenreLookup(defaults: defaults) { replies.append($1) }
+        hear(spotify(80)); hear(between); hear(spotify(80))
+        renderer.garden.observe(PlaybackTiming(position: 100, duration: 200, observedAt: CACurrentMediaTime()), of: spotify(80))
+        var mist = 0.0
+        func run(_ frames: Int) {
+            for _ in 0..<frames { renderer.garden.finishWork(); renderer.advance(by: 1.0 / 60); mist = max(mist, renderer.garden.mistiness) }
+        }
+        run(480)
+        let grown = renderer.garden.shown!.progress
+        require(abs(grown - 0.5) < 0.05 && renderer.garden.mistiness == 0, "The garden should be half grown, got \(grown)")
+        mist = 0
+        answer(1, nil); answer(0, country)
+        run(300)
+        let late = renderer.garden.shown!
+        require(late.identity.genre == .country && abs(late.progress - grown) < 0.05, "A late genre should keep the growth")
+        require(mist > 0.9 && renderer.garden.mistiness == 0, "Mist should cover the change, then clear")
+        delegate.genres = usual
+        let menu = NSApp.mainMenu!.items.compactMap(\.submenu).first { $0.title == "Scene" }!
+        menu.update()
+        let at = menu.indexOfItem(withTitle: "Look Up Spotify Genres")
+        require(at > 1 && menu.items[at].state == .on && menu.items[at - 1].title.contains("Apple") && menu.items[at - 2].title.contains("genre") && !menu.items[at - 1].isEnabled,
+                "The setting should be on, with its explanation above it")
+        menu.performActionForItem(at: at)
+        delegate.receive(spotify(3), artwork: GardenChecks.cover(0.5))
+        settle()
+        menu.update()
+        require(searches == 2 && menu.items[at].state == .off, "Switching it off should stop the lookups")
+        press("g", 5, false)
+        delegate.genres = nil
         press("r", 15, false)
         require(!renderer.ripples, "R should toggle ripples again outside the garden")
     }

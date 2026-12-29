@@ -6,10 +6,11 @@ Released. [Garden Mode](README.md#garden-mode) grows a miniature city into a gar
 
 ## 1.2 — The Spotify Update
 
-- [ ] **Spotify support** — Follow whichever of Music and Spotify is playing. Test [PR #1](https://github.com/andrewromewo/andrews_visualizer/pull/1) with the real Spotify app, resolve its conflicts with Garden Mode and verify switching players.
+Feature complete and in final review. Follows whichever of Music and Spotify is playing, finds genres for Spotify songs in the garden, and adds the Country Town. See the [release notes](docs/releases/1.2.md).
 
 ## Later
 
+- [ ] **Learned garden places** — Train a small model on a dataset we put together, so each song's place is built from what the music means and feels like rather than from genre rules alone. Start by collecting examples of songs and the places that suit them.
 - [ ] **Wallpaper export** — Save the current visualization as a high-resolution image.
 - [ ] **Stereo visualization** — Use left and right channel differences to reflect where instruments sit in the stereo field.
 - [ ] **Ambient mode** — Offer gentler motion with lower power consumption.

@@ -109,7 +109,7 @@ struct Site {
         for z in 0...2 * n {
             for x in 0...2 * n {
                 let p = SIMD2(Float(x - n), Float(z - n)) / Float(n), r = min(1, simd_length(p) * 0.86)
-                let base = -(0.75 + 3.4 * (1 - r * r) + random.range(-0.35, 0.65))
+                let base = min(-0.5, -(0.75 + 3.4 * (1 - r * r) + random.range(-0.35, 0.65)))   // below the kerbs
                 // Keep the underside below the water even at the shallow corners.
                 depth.append(layout == .coast && z - n >= shore ? min(base, seabed - 0.16) : base)
             }
@@ -214,10 +214,11 @@ struct Site {
             }
             walls.append(face)
             if s.ledges {
-                let trim = s.trim
+                // Slightly different heights where ledges cross, at corners and between neighbours.
+                let trim = s.trim, up = (turn == 0 || turn == .pi ? 0 : 0.006) + Float(walls.count / 4 % 3) * 0.012
                 mesh.at(corner, turn: turn) { m in
-                    m.box([-0.06, h + 0.04, 0], [width + 0.06, h + 0.14, 0.07], .stone, trim)
-                    m.box([-0.1, top - y - 0.12, 0], [width + 0.1, top - y + 0.08, 0.13], .stone, trim)
+                    m.box([-0.06, h + 0.04, 0], [width + 0.06, h + 0.14 + up, 0.07], .stone, trim)
+                    m.box([-0.1, top - y - 0.12, 0], [width + 0.1, top - y + 0.08 + up, 0.13], .stone, trim)
                 }
             }
         }
@@ -225,7 +226,7 @@ struct Site {
         case .flat:
             let t: Float = 0.12, r = top + 0.26
             for q in [Plot(x0: p.x0, z0: p.z0, x1: p.x1, z1: p.z0 + t), Plot(x0: p.x0, z0: p.z1 - t, x1: p.x1, z1: p.z1),
-                      Plot(x0: p.x0, z0: p.z0, x1: p.x0 + t, z1: p.z1), Plot(x0: p.x1 - t, z0: p.z0, x1: p.x1, z1: p.z1)] {
+                      Plot(x0: p.x0, z0: p.z0 + t, x1: p.x0 + t, z1: p.z1 - t), Plot(x0: p.x1 - t, z0: p.z0 + t, x1: p.x1, z1: p.z1 - t)] {
                 mesh.box([q.x0, top, q.z0], [q.x1, r, q.z1], s.wall, s.paint.lit(0.92), top: (.stone, s.trim))
             }
             beds.append((p.inset(0.25), top, false))
@@ -306,7 +307,7 @@ struct Site {
         for f in 1..<floors {
             let y = Float(f) * h + 0.26
             for i in 0..<5 {
-                let s = z + 0.05 + Float(i) * 0.12
+                let s = z + 0.06 + Float(i) * 0.12
                 mesh.box([x0, y, s], [x1, y + 0.05, s + 0.08], .metal, Self.iron)
             }
             for r: Float in [0.24, 0.48] {
@@ -358,7 +359,8 @@ struct Site {
 
     mutating func smokestack(_ x: Float, _ z: Float, height: Float, radius r: Float, _ material: GardenMaterial, _ paint: Paint) {
         mesh.block([x, 0, z], [r * 2.7, 0.8, r * 2.7], material, paint.lit(0.85))
-        mesh.rod([x, 0.8, z], [x, height, z], r, r * 0.72, sides: 10, material, paint)
+        // The stack ends inside its collar, so only one top faces the camera.
+        mesh.rod([x, 0.8, z], [x, height - 0.05, z], r, r * 0.72, sides: 10, material, paint)
         mesh.rod([x, height - 0.35, z], [x, height, z], r * 0.88, sides: 10, .stone, paint.lit(0.7))
         mesh.rod([x, height * 0.7, z], [x, height * 0.7 + 0.3, z], r * 0.85, sides: 10, .plaster, Self.pale.album(0, 0.6), caps: false)
         solids.append((Plot(x0: x - r, z0: z - r, x1: x + r, z1: z + r), height * 0.6))
@@ -378,7 +380,7 @@ struct Site {
                 if hollow && i % 2 == 0 {
                     m.box([x, y, 0.24], [x + k, y + 0.06, 0.28], .neon, paint)
                     m.box([x, y + h - 0.06, 0.24], [x + k, y + h, 0.28], .neon, paint)
-                    m.box([x, y, 0.24], [x + 0.06, y + h, 0.28], .neon, paint)
+                    m.box([x, y + 0.06, 0.24], [x + 0.06, y + h - 0.06, 0.28], .neon, paint)
                 } else {
                     m.box([x, y, 0.24], [x + k, y + h, 0.28], .neon, i % 3 == 1 ? paint.lit(0.8) : paint)
                 }
@@ -524,7 +526,7 @@ struct Site {
             for i in 0..<2 { m.box([-0.6, 0.48 + Float(i) * 0.15, -0.26], [0.6, 0.58 + Float(i) * 0.15, -0.22], .wood, Site.timber) }
             for s: Float in [-0.5, 0.45] {
                 m.box([s, 0, -0.22], [s + 0.05, 0.32, 0.18], .metal, Site.iron)
-                m.box([s, 0.32, -0.26], [s + 0.05, 0.72, -0.22], .metal, Site.iron)
+                m.box([s, 0.32, -0.28], [s + 0.05, 0.72, -0.235], .metal, Site.iron)
             }
         }
     }
@@ -592,7 +594,7 @@ struct Site {
             m.box([0.49, 0.62, -0.34], [0.515, 0.9, 0.34], .glass, Paint(0.25, 0.32, 0.36))
             if pickup {
                 for s: Float in [-0.45, 0.39] { m.box([-1.1, 0.56, s], [-0.15, 0.76, s + 0.06], .metal, paint) }
-                m.box([-1.1, 0.56, -0.45], [-1.04, 0.76, 0.45], .metal, paint)
+                m.box([-1.095, 0.56, -0.44], [-1.04, 0.75, 0.44], .metal, paint)
             } else {
                 m.box([-0.85, 0.56, -0.4], [-0.15, 0.92, 0.4], .metal, paint)
             }

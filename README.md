@@ -2,9 +2,9 @@
 
 # Andrew's Visualizer
 
-A full-screen visualizer for the macOS Music app. It listens to Music's own output (not the microphone, not other apps) and takes its colours from the album artwork.
+A full-screen visualizer for Music and Spotify on the Mac. It follows whichever one is playing, listens only to those two apps (not the microphone, not anything else) and takes its colours from the album artwork.
 
-**[1.1 — The Garden Update](docs/releases/1.1.md)** · Press `G` to watch a [miniature city](#garden-mode) grow into a garden as your song plays.
+**[1.2 — The Spotify Update](docs/releases/1.2.md)** · Now follows Spotify as well as Music. Press `G` to watch a [miniature city](#garden-mode) grow into a garden as your song plays.
 
 ![Skyline: Salesforce Tower on the left, a striped sun, and the Golden Gate Bridge on the right, reflected in the bay](docs/skyline.png)
 
@@ -51,9 +51,24 @@ cd andrews_visualizer
 This builds `build/Andrew's Visualizer.app` and opens it. On first launch macOS may ask for two permissions:
 
 - **System audio recording**, to follow the sound. Nothing is recorded or saved.
-- **Control of Music**, for the song's details, artwork and position, and the playback keys.
+- **Control of Music or Spotify**, for the song's details, artwork and position, and the playback keys. It asks once for each app you use.
+
+Spotify needs its Mac app, not the web player.
+
+When following Music, the visualizer makes no network requests of its own. When following Spotify, it downloads album artwork using links supplied by Spotify. In Garden Mode, it can also send the artist and song title to Apple's public song search to identify the genre. That is on by default, and you can turn it off under **Scene → Look Up Spotify Genres**. Genres already found stay on your Mac. No audio is recorded, saved or uploaded.
 
 You can change both later in System Settings > Privacy & Security. The app is signed locally, so macOS may ask again after a rebuild.
+
+### Music and Spotify together
+
+If both are playing, the visualizer stays with the one it was already showing, and moves only to that one's sound. Pause that one to switch. If macOS is not letting it ask an app what is playing, it may listen to both. The playback keys control whichever app it is following.
+
+### If nothing moves
+
+- Check that a song is playing in the Mac app and its volume is up.
+- In System Settings > Privacy & Security > Screen & System Audio Recording, allow Andrew's Visualizer.
+- If the visuals move but the title and cover are missing, allow it to control Music or Spotify under Privacy & Security > Automation.
+- If you just changed a permission, quit the visualizer and open it again.
 
 ## Garden Mode
 
@@ -63,10 +78,12 @@ Press `G` to visit a miniature city that grows into a garden over the course of 
 
 - **Each track gets a place.** Its genre gives a shortlist, and the cover and Music's tempo tag tip the odds: dark covers toward the penthouse and neon, bright ones toward the villa, coast and courtyard, warm ones toward the lounge and café. Songs on the same album share colours and materials where a place allows, but can land in different places.
 - **It comes back.** The first time you hear a track in the garden, it waits up to three seconds for the cover before choosing. A cover that comes later only changes the colours. The app then remembers the place on this Mac, for up to 2,000 tracks, so the same track returns to it. If the genre, tempo or another detail arrives late on that first visit, the garden may be rebuilt behind mist and keeps its growth.
-- **The position decides the growth.** Everything is nearly bare at the start and in full leaf by the end. Some places grow wild, others stay tended or glow. Join halfway and it is half grown. Pausing freezes growth, and a seek shows within about two seconds. A song that repeats starts over through mist. If Music gives no position, the garden grows slowly by itself.
-- **The sound moves it.** Plants sway once every eight beats and ease into tempo changes. The garden uses Music’s BPM tag when available, estimates the tempo from steady snares or kicks otherwise, and settles into a gentle breeze when there’s no clear pulse. Bass deepens the sway, treble lights the pollen, and beats shake petals loose.
+- **The position decides the growth.** Everything is nearly bare at the start and in full leaf by the end. Some places grow wild, others stay tended or glow. Join halfway and it is half grown. Pausing freezes growth, and a seek shows within about two seconds. A song that repeats starts over through mist. If the player gives no position, the garden grows slowly by itself.
+- **The sound moves it.** Plants sway once every eight beats and ease into tempo changes. The garden uses the song's BPM tag in Music when available, estimates the tempo from steady snares or kicks otherwise, and settles into a gentle breeze when there’s no clear pulse. Bass deepens the sway, treble lights the pollen, and beats shake petals loose.
 
-There are thirteen places: [Skyline Penthouse](docs/penthouse.jpg), [Rooftop Lounge](docs/lounge.jpg), [Poolside Villa](docs/villa.jpg), Brownstones, Café Street, Stone Courtyard, Coastal Village, Reflecting Pools, Neon District, Rail Yard, Old Foundry, Farmstead and Basketball Court. The court is a rare find, with a 3% chance for any track.
+Spotify does not share genres or tempo tags with other apps. While you are in the garden, the app looks up each new Spotify song's genre with Apple's public song search, sending only the artist and title, and remembers the answer on this Mac. Turn off **Look Up Spotify Genres** in the Scene menu to stop this. Without a genre, a song can land in any of the places. The sway follows the drums. A song can get a different place in each app.
+
+There are fourteen places: [Skyline Penthouse](docs/penthouse.jpg), [Rooftop Lounge](docs/lounge.jpg), [Poolside Villa](docs/villa.jpg), Brownstones, Café Street, Stone Courtyard, Coastal Village, Reflecting Pools, Neon District, Rail Yard, Old Foundry, Farmstead, [Country Town](docs/town.jpg) and Basketball Court. The court is a rare find, with a 3% chance for any track.
 
 Director and ripples wait while you are in the garden, and pick up where they were when you leave.
 
@@ -103,9 +120,11 @@ Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene tr
 
 ## How it works
 
-- `AudioTap.swift`: Core Audio process tap on Music
+- `AudioTap.swift`: Core Audio process tap on whichever of Music and Spotify is followed
 - `Analyzer.swift`: FFT, log-spaced spectrum, automatic gain, beat detection
 - `Director.swift`: the scene list, and choosing scenes to suit the music
+- `GenreLookup.swift`: finds the genres of Spotify songs for the garden
+- `Player.swift`: the supported apps and how they differ
 - `NowPlaying.swift`: song, artwork, position and playback control through AppleScript
 - `Palette.swift`: picks colours from the cover
 - `Renderer.swift`, `Shaders.swift`: Metal drawing; the last 8.5 seconds of spectrum are kept in a texture that every scene reads
@@ -114,7 +133,7 @@ Garden Mode has its own files:
 
 - `GardenIdentity.swift`, `GardenSetting.swift`: turn a song into seeds, a genre, a place and a style of growth
 - `GardenMemory.swift`: remembers each track's place
-- `GardenKits.swift`, `GardenTerraces.swift`: lay out the places
+- `GardenKits.swift`, `GardenTerraces.swift`, `GardenTown.swift`: lay out the places
 - `GardenArchitecture.swift`, `GardenMesh.swift`: the building parts and plant shapes they are made from
 - `GardenGenerator.swift`: plants each place and decides when everything grows
 - `GardenGrowth.swift`: the song clock, movement and camera

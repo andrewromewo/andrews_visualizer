@@ -69,8 +69,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private(set) var inGarden = false
     private var showsGrowth = false
     var demoPlaying = false   // see GardenFixture
+    /// Nil in the checks, unless they bring their own, so they never go online.
+    var genres: GenreLookup?
+    private var genreAsked: Track?   // the song whose genre is being looked up
 
-    /// Tests pass stand-in controls, which also keeps the app from listening to or asking about Music.
+    /// Tests pass stand-in controls, which also keeps the app from listening to or asking about Music and Spotify.
     init(testControls: PlaybackControls? = nil) {
         controls = testControls ?? music
         isTest = testControls != nil
@@ -138,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         renderer.onFrame = { [weak self] in self?.frameTick() }
         music.onTrack = { [weak self] in self?.receive($0, artwork: nil, searching: $1) }
         music.onArtwork = { [weak self] in self?.receive($0, artwork: $1) }
+        music.onSource = { [weak self] in self?.tap.follow($0) }
         music.onTiming = { [weak self] in self?.renderer.garden.observe($1, of: $0) }
         renderer.garden.onFailure = { [weak self] error in
             NSLog("Garden Mode failed: %@", String(describing: error))
@@ -147,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if GardenFixture.startIfAsked(self) { return }
         if !isTest {
             if !CommandLine.arguments.contains("--no-artwork") { renderer.garden.memory = GardenMemory() }
+            genres = GenreLookup()
             music.start()
             tap.start()
         }
@@ -159,6 +164,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A new song, a correction to the current one, or the result of looking for its cover.
     /// While `searching`, the last cover's colours stay for a moment rather than flashing to the standard ones.
     func receive(_ track: Track, artwork: CGImage?, searching: Bool = false) {
+        var track = track
+        if track.genre.isEmpty, let genre = genres?.known(track) { track.genre = genre }
         let sameSong = track.isSameSong(as: model.track)
         let ignoresCovers = CommandLine.arguments.contains("--no-artwork")
         if artwork != nil && !ignoresCovers {
@@ -171,12 +178,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if track != model.track || artwork != nil {
             model.track = track
-            let cover = oldCoverUntil == nil ? renderer.coverMean : nil
-            renderer.garden.setSong(track, cover: cover, coverPending: !ignoresCovers && cover == nil)
+            lookUpGenre()
+            updateGarden()
         }
         if !sameSong {
             renderer.trackChanged()
-            showTitle(for: 6)
+            if !track.isBlank { showTitle(for: 6) }
+        }
+    }
+
+    private func updateGarden() {
+        let cover = oldCoverUntil == nil ? renderer.coverMean : nil
+        renderer.garden.setSong(model.track, cover: cover, coverPending: !CommandLine.arguments.contains("--no-artwork") && cover == nil,
+                                genrePending: genreAsked != nil)
+    }
+
+    /// Only the garden needs a genre, so songs heard elsewhere are never looked up.
+    private func lookUpGenre() {
+        let track = model.track
+        if let asked = genreAsked, !asked.isSameSong(as: track) { genreAsked = nil }
+        guard inGarden, music.state != .notRunning, genreAsked == nil, let genres, genres.wants(track) else { return }
+        genreAsked = track
+        genres.find(track) { [weak self] genre in
+            // Any search for the song now playing will do, even one from before leaving it and coming back.
+            guard let self, self.model.track.isSameSong(as: track) else { return }
+            self.genreAsked = nil
+            if let genre { self.model.track.genre = genre }
+            self.updateGarden()
         }
     }
 
@@ -214,10 +242,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         var notice = ""
         switch music.state {
         case _ where demoPlaying: break
-        case .notRunning: notice = "Open Music and play something."
-        case .noAccess: notice = "To show song titles and artwork, allow this app to control Music in System Settings > Privacy & Security > Automation."
+        case .notRunning: notice = "Open Music or Spotify and play something."
+        case .noAccess: notice = "To show song titles and artwork, allow this app to control \(music.player.name) in System Settings > Privacy & Security > Automation."
         case .playing where now.timeIntervalSince(playingSince ?? now) > 8 && now.timeIntervalSince(tap.buffer.lastSound) > 8:
-            notice = "Music is playing but no sound is arriving. Allow this app in System Settings > Privacy & Security > Screen & System Audio Recording, and check that Music's volume is up."
+            notice = "\(music.player.name) is playing but no sound is arriving. Allow this app in System Settings > Privacy & Security > Screen & System Audio Recording, and check that its volume is up."
         default: break
         }
         if model.notice != notice { model.notice = notice }
@@ -241,6 +269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Director and ripples are only suspended, never switched off, so leaving needs no restoring.
     func enterGarden() {
         inGarden = true
+        lookUpGenre()
+        if genreAsked != nil { updateGarden() }
         renderer.garden.open()
         music.interval = 2
         status("Garden · Drag to look around")
@@ -286,7 +316,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             .separator()
         ] + VisualScene.allCases.map {
             item($0.title, #selector(pickScene(_:)), "\($0.rawValue + 1)", tag: $0.rawValue)
-        } + [.separator(), item("Next Scene", #selector(nextScene), "\t")])
+        } + [
+            item("Next Scene", #selector(nextScene), "\t"),
+            .separator(),
+            NSMenuItem(title: "Finds each Spotify song's genre, so its garden suits the music.", action: nil, keyEquivalent: ""),
+            NSMenuItem(title: "Sends the artist and title to Apple, only while in the garden.", action: nil, keyEquivalent: ""),
+            item("Look Up Spotify Genres", #selector(toggleGenres), ""),
+        ])
         menu("Playback", [
             item("Play or Pause", #selector(playPause), " "),
             item("Next Song", #selector(nextSong), String(UnicodeScalar(NSRightArrowFunctionKey)!)),
@@ -303,7 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                      String(UnicodeScalar(NSLeftArrowFunctionKey)!): "←"]
         for group in bar.items.compactMap(\.submenu).dropFirst() {
             help.addItem(.sectionHeader(title: group.title))
-            for action in group.items where !action.isSeparatorItem {
+            for action in group.items where !action.keyEquivalent.isEmpty {
                 let key = names[action.keyEquivalent] ?? action.keyEquivalent.uppercased()
                 let prefix = action.keyEquivalentModifierMask.contains(.command) ? "⌘" : ""
                 let entry = action.copy() as! NSMenuItem
@@ -347,6 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(toggleGarden):
             item.state = inGarden ? .on : .off
             title(inGarden ? "Leave the Garden" : "Garden Mode")
+        case #selector(toggleGenres): item.state = genres?.isOn == true ? .on : .off
         case #selector(pickScene(_:)): item.state = item.tag == renderer.scene.rawValue && !inGarden ? .on : .off
         default: break
         }
@@ -369,6 +406,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         renderer.ripples.toggle()
         status(renderer.ripples ? "Ripples on · Move to make waves" : "Ripples off")
         UserDefaults.standard.set(renderer.ripples, forKey: "ripples")
+    }
+    @objc private func toggleGenres() {
+        guard let genres else { return }
+        genres.isOn.toggle()
+        status(genres.isOn ? "Genre lookup on" : "Genre lookup off")
+        lookUpGenre()
     }
     @objc private func songInfo() {
         showsGrowth = inGarden

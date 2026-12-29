@@ -38,6 +38,7 @@ enum GardenKits {
         case .foundry: foundry(&s, &look, &plan, &props)
         case .coast: coast(&s, &look, &plan, &props)
         case .farm: farm(&s, &look, &plan, &props)
+        case .town: town(&s, &look, &plan, &props)
         }
     }
 
@@ -74,6 +75,9 @@ enum GardenKits {
         case .farm:
             return Flora(leaf: [[0.34, 0.47, 0.18], [0.42, 0.52, 0.2], [0.27, 0.4, 0.16]], grass: [0.68, 0.62, 0.28],
                          flowers: [Paint(0.98, 0.76, 0.12), white, Paint(0.9, 0.45, 0.25).album(0, 0.4)], moss: [0.4, 0.46, 0.18], vines: 0.6, meadow: 2, sunflowers: true, clusters: 0.15)
+        case .town:
+            return Flora(leaf: [[0.36, 0.47, 0.2], [0.44, 0.52, 0.22], [0.28, 0.4, 0.18]], grass: [0.52, 0.56, 0.25],
+                         flowers: [Paint(0.98, 0.72, 0.2), Paint(0.9, 0.4, 0.3).album(0, 0.45), white], moss: [0.42, 0.46, 0.2], vines: 1.2, meadow: 2.1, sunflowers: true, clusters: 0.45)
         }
     }
 
@@ -87,6 +91,7 @@ enum GardenKits {
         case .pond: return Mood(skyTop: [0.5, 0.65, 0.72], skyLow: [0.86, 0.88, 0.84], sun: [0.96, 0.94, 0.86])
         case .coast: return Mood(skyTop: [0.3, 0.64, 0.82], skyLow: [0.99, 0.85, 0.65])
         case .railway: return Mood(skyTop: [0.5, 0.57, 0.66], skyLow: [0.95, 0.76, 0.58])
+        case .town: return Mood(skyTop: [0.36, 0.5, 0.74], skyLow: [1, 0.72, 0.48], sun: [1, 0.84, 0.62], night: 0.15)
         case .farm: return Mood(skyTop: [0.45, 0.66, 0.85], skyLow: [1, 0.85, 0.6])
         default: return Mood()
         }
@@ -223,7 +228,7 @@ enum GardenKits {
         s.solids.append((Plot(x0: car - 1.4, z0: 2.9, x1: car + 1.4, z1: 4.1), 0.45))
         s.pots.append(([car - 0.5, 0.5, 3.4], 0.5))
         s.drum(car + 0.7, 3.4, y: 0.48)
-        for _ in 0..<4 { s.drum(side + dir * props.range(0.5, 3), props.range(0.8, 1.6), props.chance(0.5) ? Site.rust : Paint(0.35, 0.42, 0.45).album(2, 0.4)) }
+        for i in 0..<4 { s.drum(side + dir * props.range(0.5, 3), props.range(0.8, 1.6), props.chance(0.5) ? Site.rust : Paint(0.35, 0.42, 0.45).album(2, 0.4), h: 0.6 + Float(i) * 0.012) }
         s.railing([-5.6, 0, 5.4], [-0.6, 0, 5.4], height: 1.05)
         let a = s.pole(-5.6, 1.4, height: 4.6), b = s.pole(5.6, 1.4, height: 4.6)
         s.wire(a.0, b.0, sag: 0.7)
@@ -237,7 +242,7 @@ enum GardenKits {
         let left = plan.chance(0.5), hallWidth = plan.range(6.2, 7.6)
         let hall = left ? Plot(x0: -6, z0: -6, x1: -6 + hallWidth, z1: -2.7) : Plot(x0: 6 - hallWidth, z0: -6, x1: 6, z1: -2.7)
         s.building(hall, floors: plan.int(2...3), floor: 1.5, .init(wall: .stone, paint: stone, trim: stone.lit(1.12), spacing: 1.2, window: [0.5, 0.95], roof: roof), roof: .gable, random: &plan)
-        let tower = left ? Plot(x0: hall.x1, z0: -5.9, x1: hall.x1 + 2.3, z1: -3.6) : Plot(x0: hall.x0 - 2.3, z0: -5.9, x1: hall.x0, z1: -3.6)
+        let tower = left ? Plot(x0: hall.x1 - 0.05, z0: -5.9, x1: hall.x1 + 2.3, z1: -3.6) : Plot(x0: hall.x0 - 2.3, z0: -5.9, x1: hall.x0 + 0.05, z1: -3.6)
         let top = s.building(tower, floors: 4, floor: 1.45, .init(wall: .stone, paint: stone.lit(0.95), trim: stone.lit(1.12), spacing: 1.1, window: [0.42, 0.9]), entrance: .none, random: &plan)
         let c = tower.middle
         s.mesh.rod([c.x, top + 0.2, c.y], [c.x, top + 1.7, c.y], 1.35, 0.03, sides: 8, .roof, roof)
@@ -247,7 +252,7 @@ enum GardenKits {
         s.fountain(left ? 0.4 : -0.4, 1.4, radius: plan.range(1.2, 1.5), stone.lit(1.05))
         for i in 0..<3 {   // broad steps up to the hall
             let k = Float(i) * 0.3
-            s.mesh.box([hall.x0 + 1.4, 0, hall.z1], [hall.x1 - 1.4, 0.3 - Float(i) * 0.1, hall.z1 + 0.35 + k], .stone, stone.lit(1.05))
+            s.mesh.box([hall.x0 + 1.4 - k * 0.5, 0, hall.z1], [hall.x1 - 1.4 + k * 0.5, 0.3 - Float(i) * 0.1, hall.z1 + 0.35 + k], .stone, stone.lit(1.05))
         }
         for x in [hall.x0 + 1, hall.x1 - 1] {   // urns
             s.mesh.block([x, 0, hall.z1 + 1.2], [0.5, 0.6, 0.5], .stone, stone)
@@ -414,7 +419,7 @@ enum GardenKits {
         }
         // Gantry over the yard.
         for x: Float in [-4.8, 4.8] {
-            for z: Float in [0.6, 1.6] { s.mesh.rod([x, 0, z], [x, 3.7, 1.1], 0.08, sides: 4, .metal, steel) }
+            for z: Float in [0.6, 1.6] { s.mesh.rod([x, 0, z], [x, 3.7, 1.1], z < 1 ? 0.08 : 0.072, sides: 4, .metal, steel) }
             for i in 1..<4 { s.mesh.box([x - 0.03, Float(i) * 0.9, 0.7 + Float(i) * 0.09], [x + 0.03, Float(i) * 0.9 + 0.07, 1.5 - Float(i) * 0.09], .metal, steel) }
             s.cables.append([[x, 0, 1.6], [x, 3.7, 1.1]])
         }
@@ -438,7 +443,7 @@ enum GardenKits {
         }
         s.ruin([d > 0 ? 0.8 : -5.2, 5.2 - 0.9], along: true, length: 4.4, height: 1.9, .brick, wall.lit(1.05), random: &plan)
         s.ruin([d * 5.6 - 0.18, -1.2], along: false, length: 3.4, height: 2.3, .brick, wall, random: &plan)
-        for _ in 0..<5 { s.drum(d * props.range(-4.6, -1), props.range(-0.4, 1.6), props.chance(0.6) ? steel : Site.iron) }
+        for i in 0..<5 { s.drum(d * props.range(-4.6, -1), props.range(-0.4, 1.6), props.chance(0.6) ? steel : Site.iron, h: 0.6 + Float(i) * 0.012) }
         rooftop(&s, block, top, &props, planters: 0)
         s.trees += [([d * -0.6, 0, -1.6], .broad, 1, true), ([d * -5.4, 0, 0.6], .broad, 0.75, false)]
     }

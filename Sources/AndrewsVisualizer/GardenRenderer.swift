@@ -222,7 +222,7 @@ final class Garden {
         isOpen = true
         guard coverWait <= 0 else { return }
         coverFixed = true
-        if song != Track() { memory?.remember(identity.setting, for: identity.track) }
+        if !song.isBlank { memory?.remember(identity.setting, for: Self.memoryKey(song)) }
         prepare()
     }
     func close() {
@@ -231,28 +231,30 @@ final class Garden {
     }
 
     /// Called for a new song and for corrections to the current one. `coverPending` means
-    /// that a cover may still arrive.
+    /// that a cover may still arrive, and `genrePending` that a genre is being looked up.
     func setSong(_ next: Track, at now: Double = CACurrentMediaTime(),
-                 cover: SIMD3<Float>? = nil, coverPending: Bool = false, selection: GardenSetting? = nil) {
-        let same = next.isSameSong(as: song), before = GardenIdentity(song).track
+                 cover: SIMD3<Float>? = nil, coverPending: Bool = false, genrePending: Bool = false, selection: GardenSetting? = nil) {
+        let same = next.isSameSong(as: song), before = Self.memoryKey(song)
         song = next.filled(from: song)
         if !same {
             clock.reset(at: now)
             sway.forgetTempo()
             renewing = true
             (self.cover, self.selection, coverFixed) = (nil, nil, false)
-            coverWait = coverPending ? Self.coverPatience : 0
+            coverWait = coverPending || genrePending ? Self.coverPatience : 0
+        } else if genrePending && !coverFixed && coverWait <= 0 {
+            coverWait = Self.coverPatience   // the garden is about to open on this song
         }
         if let cover, !coverFixed { self.cover = cover }
         // A remembered place needs no cover. Look again only if a late detail changed which track this is.
-        let track = GardenIdentity(song).track
+        let track = Self.memoryKey(song)
         if let selection {
             self.selection = selection
         } else if !same || track != before {
             // A cache miss for a newly identified recording must clear the earlier choice too.
             self.selection = memory?.place(for: track)
         }
-        if cover != nil || self.selection != nil || !coverPending { coverWait = 0 }
+        if !genrePending, cover != nil || self.selection != nil || !coverPending { coverWait = 0 }
         if let w = waiting, w.song.isSameSong(as: next) {
             clock.observe(w.timing)
             waiting = nil
@@ -266,6 +268,13 @@ final class Garden {
         choosePlace()
     }
 
+    /// Where a song's place is remembered. A Spotify song gets a new one once its genre is known,
+    /// so a place picked without the genre does not stick.
+    private static func memoryKey(_ song: Track) -> UInt64 {
+        let track = GardenIdentity(song).track
+        return song.player == .spotify && !song.genre.isEmpty ? stableHash(GardenIdentity.normalize(song.genre), from: track) : track
+    }
+
     private func choosePlace() {
         // The world always follows from the fullest details known. If some arrive late it is
         // rebuilt with the same growth, so a replay that has them from the start looks the same.
@@ -273,7 +282,7 @@ final class Garden {
         let complete = GardenIdentity(song, cover: cover, selection: selection)
         if isOpen {
             coverFixed = true
-            memory?.remember(complete.setting, for: complete.track)
+            if !song.isBlank { memory?.remember(complete.setting, for: Self.memoryKey(song)) }
         }
         guard complete != identity || undecided else { return }
         (identity, undecided) = (complete, false)

@@ -99,6 +99,6 @@ extension GardenKits {
         }
         s.planter(3.94,-3.98,w: 3,d: 2.8,trim,.plain)
         s.trees.append(([4.32,0.34,-4.13],.palm,plan.range(0.8,1.12),true))
-        s.planter(-0.9,5.42,w: 4.8,d: 0.64,trim,.plain)
+        s.planter(-0.42,5.42,w: 3.9,d: 0.64,trim,.plain)
     }
 }
