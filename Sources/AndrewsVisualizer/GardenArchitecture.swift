@@ -143,18 +143,17 @@ struct Site {
         for _ in 0..<5 {   // broken pipes
             let s: Float = random.chance(0.5) ? 1 : -1, t = random.range(-4.5, 4.5), y = random.range(-0.95, -0.6), r = random.range(0.1, 0.2)
             let paint = random.chance(0.5) ? Self.rust : Self.cement, out = random.range(6.7, 7.35)
-            if random.chance(0.5) {
-                mesh.rod([s * 4, y, t], [s * out, y, t], r, .metal, paint)
-                mesh.rod([s * (out - 0.12), y, t], [s * out, y, t], r * 1.35, .metal, paint.lit(0.8))
-            } else {
-                mesh.rod([t, y, s * 4], [t, y, s * out], r, .metal, paint)
-                mesh.rod([t, y, s * (out - 0.12)], [t, y, s * out], r * 1.35, .metal, paint.lit(0.8))
-            }
+            let alongX = random.chance(0.5)
+            func point(_ distance: Float) -> Vec3 { alongX ? [s * distance, y, t] : [t, y, s * distance] }
+            // Bury the shaft end inside the collar so only one cap faces the camera.
+            mesh.rod(point(4), point(out - 0.06), r, .metal, paint)
+            mesh.rod(point(out - 0.12), point(out), r * 1.35, .metal, paint.lit(0.8))
         }
         for _ in 0..<3 {
             let x = random.range(-3.5, 3.5), z = random.range(-3.5, 3.5), y = -random.range(4.4, 5.2)
             mesh.rod([x, -2, z], [x, y, z], 0.13, .metal, Self.rust)
-            mesh.rod([x, y, z], [x + random.range(0.4, 0.9), y, z], 0.13, .metal, Self.rust)
+            // A wider elbow covers the join without sharing flat faces with the vertical pipe.
+            mesh.rod([x - 0.15, y, z], [x + random.range(0.4, 0.9), y, z], 0.15, .metal, Self.rust)
         }
     }
 
