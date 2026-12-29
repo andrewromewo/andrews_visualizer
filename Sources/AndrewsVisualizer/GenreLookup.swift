@@ -32,21 +32,41 @@ final class GenreLookup {
     /// Whether a search would be made for this song. Adverts, podcasts and local files are never sent.
     func wants(_ track: Track) -> Bool { isOn && Self.applies(to: track) && known(track) == nil }
 
-    /// Replies on the main thread with a genre, or nil if there is none or the search failed.
+    /// Searches still out for one song, which can overlap after leaving it and coming back.
+    private struct Open {
+        var searches = 0
+        var replies: [(String?) -> Void] = []
+    }
+    private var open: [String: Open] = [:]
+
+    /// Main thread only. Replies there with the first genre any search for this song finds,
+    /// or nil once they have all ended without one.
     func find(_ track: Track, then reply: @escaping (String?) -> Void) {
         guard wants(track), let url = Self.search(for: track) else { return reply(nil) }
-        fetch(url) { [weak self] data in
-            DispatchQueue.main.async {
-                // A failed search is not remembered, so the song can be tried again another time.
-                guard let data, let genre = Self.genre(in: data, for: track) else { return reply(nil) }
-                self?.remember(genre, for: track)
-                reply(genre.isEmpty ? nil : genre)
-            }
+        open[Self.key(track), default: Open()].searches += 1
+        open[Self.key(track)]!.replies.append(reply)
+        fetch(url) { data in
+            DispatchQueue.main.async { self.finish(track, genre: data.flatMap { Self.genre(in: $0, for: track) }) }
         }
+    }
+
+    /// `genre` is empty if the search did not know the song, and nil if it failed.
+    private func finish(_ track: Track, genre: String?) {
+        let key = Self.key(track)
+        guard var all = open[key] else { return }
+        all.searches -= 1
+        // A failure is not remembered, so the song can be tried again.
+        if let genre { remember(genre, for: track) }
+        let found = genre.flatMap { $0.isEmpty ? nil : $0 }, replies = all.replies
+        let done = found != nil || all.searches == 0
+        if done { all.replies = [] }
+        open[key] = all.searches == 0 ? nil : all
+        if done { replies.forEach { $0(found) } }
     }
 
     private func remember(_ genre: String, for track: Track) {
         let key = Self.key(track)
+        if answers[key]?.isEmpty == false { return }   // the first genre found stays, like the garden it chose
         if answers.updateValue(genre, forKey: key) == nil { order.append(key) }
         while order.count > Self.limit { answers[order.removeFirst()] = nil }
         defaults.set(order.map { "\($0)=\(answers[$0]!)" }, forKey: Self.answersKey)

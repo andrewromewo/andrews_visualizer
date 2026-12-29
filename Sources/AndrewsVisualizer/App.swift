@@ -72,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Nil in the checks, unless they bring their own, so they never go online.
     var genres: GenreLookup?
     private var genreAsked: Track?   // the song whose genre is being looked up
-    private var genreRequest = 0
 
     /// Tests pass stand-in controls, which also keeps the app from listening to or asking about Music and Spotify.
     init(testControls: PlaybackControls? = nil) {
@@ -200,13 +199,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let asked = genreAsked, !asked.isSameSong(as: track) { genreAsked = nil }
         guard inGarden, music.state != .notRunning, genreAsked == nil, let genres, genres.wants(track) else { return }
         genreAsked = track
-        genreRequest += 1
-        let request = genreRequest
         genres.find(track) { [weak self] genre in
-            guard let self, let asked = self.genreAsked, asked.isSameSong(as: track) else { return }
-            // After leaving a song and coming back, an older search may still find the genre, but its failure
-            // must not end the wait for the newer one.
-            guard genre != nil || request == self.genreRequest else { return }
+            // Any search for the song now playing will do, even one from before leaving it and coming back.
+            guard let self, self.model.track.isSameSong(as: track) else { return }
             self.genreAsked = nil
             if let genre { self.model.track.genre = genre }
             self.updateGarden()
