@@ -1,13 +1,13 @@
 # Garden Mode · Implementation brief for Claude
 
-> **Status:** built for [1.1 — The Garden Update](releases/1.1.md). This is the original brief, kept for reference. The README describes how the app works now. The main differences:
+> **Status:** released in [1.1 — The Garden Update](releases/1.1.md). This is the original brief, kept for reference. The README describes how the app works now. The main differences:
 >
 > - Thirteen places are shared across genres and chosen per track, so songs on an album can look quite different. The cover and tempo tag help choose.
 > - R does nothing in the garden. The gust was removed.
 > - Dark, bright and warm covers affect the place as well as the colours. A new song waits up to three seconds for its cover, and a later one only changes the colours. The place is then remembered on this Mac.
 > - Late details such as the genre can rebuild the world, keeping its growth. A repeat starts over through mist.
 > - The code is split into more files than suggested here.
-> - Birds and weather were not built. Live playback and full screen are still untested.
+> - Birds and weather were not built.
 
 Build an optional, full-screen **Garden Mode** for Andrew’s Visualizer. Press **G** to visit a miniature city that grows into a garden over the course of the current song. The genre shapes the architecture, album artwork sets the colours, and the music animates the details. A new song brings a new world.
 
