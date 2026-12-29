@@ -79,6 +79,112 @@ enum KeyboardChecks {
             press(key, code, held: true)
             require(controls.log == [action, action], "Holding the \(action) key should act once, got \(controls.log)")
         }
+        checkGarden(delegate, controls, press: { press($0, $1, held: $2) }, expect: expect)
+    }
+
+    private static func checkGarden(_ delegate: AppDelegate, _ controls: FakeControls,
+                                    press: (String, UInt16, Bool) -> Void, expect: (VisualScene, String) -> Void) {
+        let renderer = delegate.renderer!, view = delegate.window.contentView as! VisualizerView
+        func saved() -> [Bool] { ["director", "ripples"].map { UserDefaults.standard.bool(forKey: $0) } }
+        func titles(_ menu: NSMenu) -> [String] { menu.update(); return menu.items.map(\.title) }
+        let scenes = NSApp.mainMenu!.items.compactMap(\.submenu).first { $0.title == "Scene" }!, help = NSApp.helpMenu!
+
+        press("6", 22, false)
+        if !renderer.directing { press("a", 0, false) }
+        if !renderer.ripples { press("r", 15, false) }
+        let before = saved()
+        require(before == [true, true], "Director and ripples should both be on")
+
+        press("g", 5, false)
+        require(delegate.inGarden && renderer.garden.isOpen, "G should open the garden")
+        press("g", 5, false)
+        require(!delegate.inGarden && !renderer.garden.isOpen, "G should leave the garden")
+        press("g", 5, true)
+        require(delegate.inGarden, "Holding G should act once")
+
+        press("a", 0, false)
+        require(renderer.directing, "A should do nothing in the garden")
+        press("r", 15, true)
+        require(renderer.ripples && saved() == before, "R should do nothing in the garden, and the garden should not touch the saved settings")
+        press("i", 34, false)
+        controls.log = []
+        press(" ", 49, true)
+        press(String(UnicodeScalar(NSRightArrowFunctionKey)!), 124, true)
+        press(String(UnicodeScalar(NSLeftArrowFunctionKey)!), 123, true)
+        require(controls.log == ["play", "next", "previous"], "Playback keys should work once each in the garden, got \(controls.log)")
+
+        require(titles(scenes).contains("Leave the Garden") && scenes.item(withTitle: "Garden Setting") == nil)
+        require(titles(help).contains("G    Leave the Garden"))
+        for (key, action) in [("A", "Director Mode"), ("R", "Pointer Ripples")] {
+            let paused = action + " (paused in the garden)"
+            require(scenes.item(withTitle: paused)?.isEnabled == false)
+            require(help.item(withTitle: key + "    " + paused)?.isEnabled == false)
+        }
+
+        // A real drag and scroll carry their distances in the underlying event.
+        let yaw = renderer.garden.camera.yaw
+        let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: .zero, mouseButton: .left)!
+        drag.setIntegerValueField(.mouseEventDeltaX, value: 40)
+        let window = delegate.window!
+        func mouseDown(_ y: CGFloat) {
+            view.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 300, y: y), modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        mouseDown(window.frame.height - 5)
+        view.mouseDragged(with: NSEvent(cgEvent: drag)!)
+        require(renderer.garden.camera.yaw == yaw, "Dragging the title bar should not turn the garden")
+        mouseDown(200)
+        let origin = window.frame.origin
+        window.setFrameOrigin(CGPoint(x: origin.x + 20, y: origin.y - 20))
+        view.mouseDragged(with: NSEvent(cgEvent: drag)!)
+        view.mouseDragged(with: NSEvent(cgEvent: drag)!)
+        require(renderer.garden.camera.yaw == yaw, "Moving the window should not turn the garden")
+        window.setFrameOrigin(origin)
+        mouseDown(200)
+        view.mouseDragged(with: NSEvent(cgEvent: drag)!)
+        require(renderer.garden.camera.yaw != yaw, "Dragging should turn the garden")
+        view.scrollWheel(with: NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 60, wheel2: 0, wheel3: 0)!)!)
+        renderer.advance(by: 0.1)
+        require(renderer.garden.camera.zoom > 1, "Scrolling should zoom")
+
+        press("g", 5, false)
+        require(!delegate.inGarden && renderer.directing && renderer.ripples && saved() == before, "Leaving should restore Director and ripples")
+        expect(.orbit, "Leaving the garden")
+        require(titles(help).contains("R    Pointer Ripples") && titles(help).contains("G    Garden Mode"), "Help should describe the scenes again")
+
+        press("g", 5, false)
+        press("3", 20, false)
+        require(!delegate.inGarden && !renderer.directing, "A number should leave the garden and pick a scene")
+        expect(.melt, "Pressing 3 in the garden")
+        press("g", 5, false)
+        press("\t", 48, true)
+        require(!delegate.inGarden, "Tab should leave the garden")
+        expect(.aurora, "Pressing Tab in the garden")
+
+        // Late or repeated details of the same song must not start it again.
+        let song = Track(title: "One", artist: "A", album: "B", id: "1")
+        delegate.receive(song, artwork: nil)
+        renderer.garden.observe(PlaybackTiming(position: 50, duration: 100, observedAt: CACurrentMediaTime()), of: song)
+        var corrected = song
+        corrected.albumArtist = "Someone"
+        delegate.receive(corrected, artwork: nil)
+        require(delegate.growthText == "Garden 50% grown", "A correction should keep the growth, got \(delegate.growthText)")
+        delegate.receive(Track(title: "Two", artist: "A", album: "B", id: "2"), artwork: nil)
+        require(delegate.growthText == "Garden growing", "Unknown timing should not show a percentage")
+
+        // Colours while a cover is being looked for.
+        func named(_ title: String) -> Track { Track(title: title, id: title) }
+        delegate.receive(named("Three"), artwork: GardenChecks.cover(0.2))
+        let old = renderer.coverMean
+        delegate.receive(named("Four"), artwork: nil, searching: true)
+        require(old != nil && renderer.coverMean == old, "The colours should hold while the next cover is on its way")
+        delegate.receive(named("Four"), artwork: GardenChecks.cover(0.8))
+        require(renderer.coverMean != nil && renderer.coverMean != old, "The new cover should replace the old one")
+        delegate.receive(named("Five"), artwork: nil, searching: true)
+        delegate.receive(named("Five"), artwork: nil)
+        require(renderer.coverMean == nil, "A song without a cover should not keep the last one")
+        press("r", 15, false)
+        require(!renderer.ripples, "R should toggle ripples again outside the garden")
     }
 
     private static func send(_ key: String, _ code: UInt16, _ type: NSEvent.EventType, repeating: Bool = false, to window: NSWindow) {

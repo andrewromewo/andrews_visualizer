@@ -5,6 +5,8 @@ final class OverlayModel: ObservableObject {
     @Published var status = ""
     @Published var notice = ""
     @Published var visible = false
+    /// How grown the garden is, shown under the artist after pressing I.
+    @Published var garden = ""
 }
 
 /// Song title in the corner. Appears on a new song or mouse movement, then gets out of the way.
@@ -34,6 +36,11 @@ struct Overlay: View {
                 Text(model.track.artist)
                     .font(.system(size: 17, weight: .medium).width(.expanded))
                     .opacity(0.8)
+                if !model.garden.isEmpty {
+                    Text(model.garden)
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .opacity(0.8)
+                }
             }
             .lineLimit(1)
             .opacity(model.visible ? 1 : 0)

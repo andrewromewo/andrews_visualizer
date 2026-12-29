@@ -13,6 +13,15 @@ enum Player: String, CaseIterable {
     }
     var previousCommand: String { self == .music ? "back track" : "previous track" }
 
+    /// What to ask about the current track `t`, in the order `NowPlaying.Reading` expects.
+    var details: [String] {
+        let shared = ["name of t", "artist of t", "album of t", "album artist of t"]
+        switch self {
+        case .music: return shared + ["persistent ID of t", "player position", "duration of t", "genre of t", "bpm of t"]
+        case .spotify: return shared + ["id of t", "player position", "duration of t", "artwork url of t"]
+        }
+    }
+
     /// True for the app itself and its helper processes, any of which may make the sound.
     func owns(process bundleID: String) -> Bool { bundleID == rawValue || bundleID.hasPrefix(rawValue + ".") }
 }

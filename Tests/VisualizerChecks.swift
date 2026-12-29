@@ -78,6 +78,7 @@ struct VisualizerChecks {
 
     @MainActor static func main() throws {
         KeyboardChecks.run()
+        try GardenChecks.run()
 
         var director = Director()
         var scene = VisualScene.grooves
@@ -133,9 +134,30 @@ struct VisualizerChecks {
         require(pick(.stopped, .paused, current: nil) == .spotify)
         require(pick(.noAccess, .playing, current: .music) == .spotify)
         require(pick(.paused, nil, current: .spotify) == .music)
-        let song = NowPlaying.parse("playing\u{1F}Song\u{1F}Artist\u{1F}Album\u{1F}https://example.com/a.jpg", error: "", from: .spotify)
-        require(song.state == .playing && song.track?.title == "Song" && song.artworkLink == "https://example.com/a.jpg")
-        require(NowPlaying.parse("", error: "Not authorized (-1743)", from: .spotify).state == .noAccess)
+        func spotify(_ parts: [String], error: String = "") -> Reading {
+            Reading(output: parts.joined(separator: "\u{1F}"), error: error, at: 7, from: .spotify)
+        }
+        let song = spotify(["playing", "Song", "Artist", "Album", "Various", "spotify:track:1", "12,5", "200000", "https://example.com/a.jpg"])
+        require(song.state == .playing && song.track == Track(player: .spotify, title: "Song", artist: "Artist", album: "Album", albumArtist: "Various",
+                                                              id: "spotify:track:1", artworkLink: "https://example.com/a.jpg"))
+        require(song.timing == PlaybackTiming(position: 12.5, duration: 200, observedAt: 7), "Spotify's length is in milliseconds")
+        let bare = spotify(["paused", "Song", "", "", "missing value", "spotify:local:1", "0", "", "missing value"])
+        require(bare.state == .paused && bare.track?.albumArtist == "" && bare.track?.artworkLink == "" && bare.timing?.duration == nil)
+        require(spotify([""], error: "Not authorized (-1743)").state == .noAccess)
+
+        // Switching apps mid-listen, with a slow cover from the first.
+        var asked: [(track: Track, reply: (CGImage?) -> Void)] = [], covers: [Player] = []
+        let following = NowPlaying { asked.append(($0, $1)) }
+        following.onArtwork = { track, _ in covers.append(track.player) }
+        following.handle(song)
+        var other = Reading(player: .music, state: .playing)
+        other.track = Track(title: "Song", artist: "Artist", album: "Album")   // the same names, but another app
+        following.handle(other)
+        require(following.player == .music && following.track.artworkLink.isEmpty && asked.count == 2)
+        asked[0].reply(nil)
+        require(covers.isEmpty, "A cover from the app left behind should be dropped")
+        asked[1].reply(nil)
+        require(covers == [.music])
         require(NowPlaying.download("http://example.com/a.jpg") == nil)
         require(Player.spotify.owns(process: "com.spotify.client.helper") && !Player.music.owns(process: "com.apple.MusicOther"))
         print("Player choice passed")

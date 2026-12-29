@@ -4,11 +4,19 @@ import SwiftUI
 
 final class VisualizerView: MTKView {
     var onMouseMove: ((CGPoint) -> Void)?
+    /// These return true if they used the event.
+    var onDrag: ((CGFloat, CGFloat) -> Bool)?
+    var onScroll: ((CGFloat) -> Bool)?
+    /// Keys to swallow quietly instead of beeping.
+    var ignoresKey: ((String) -> Bool)?
+    /// Where the window was when a drag began in the picture. Nil if it began in the title bar.
+    private var dragOrigin: CGPoint?
 
     override var acceptsFirstResponder: Bool { true }
     /// An active window keeps Tab for moving between controls, so the menu never sees it.
     override func keyDown(with event: NSEvent) {
         if event.charactersIgnoringModifiers == "\t", NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
+        if let key = event.charactersIgnoringModifiers, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), ignoresKey?(key) == true { return }
         super.keyDown(with: event)
     }
     override func updateTrackingAreas() {
@@ -22,8 +30,19 @@ final class VisualizerView: MTKView {
         let y = (p.y - bounds.minY) / bounds.height
         onMouseMove?(CGPoint(x: (p.x - bounds.minX) / bounds.width, y: isFlipped ? 1 - y : y))
     }
-    override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseDragged(with event: NSEvent) {
+        // The picture reaches under the title bar, so it also hears about drags that move the window.
+        if window?.frame.origin != dragOrigin { dragOrigin = nil }
+        if dragOrigin == nil || onDrag?(event.deltaX, event.deltaY) != true { mouseMoved(with: event) }
+    }
+    override func mouseUp(with event: NSEvent) { dragOrigin = nil }
+    override func scrollWheel(with event: NSEvent) {
+        // Mouse wheels report lines, trackpads report points.
+        let amount = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.004 : 0.05)
+        if onScroll?(amount) != true { super.scrollWheel(with: event) }
+    }
     override func mouseDown(with event: NSEvent) {
+        dragOrigin = window.flatMap { $0.contentLayoutRect.contains(event.locationInWindow) ? $0.frame.origin : nil }
         if event.clickCount == 2 { window?.toggleFullScreen(nil) }
     }
 }
@@ -44,7 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var hideStatusAt = Date.distantPast
     private var hideTitleAt = Date.distantPast
     private var playingSince: Date?
+    /// Set while the cover on show belongs to the song before.
+    private var oldCoverUntil: Date?
     private var awake: NSObjectProtocol?
+    private(set) var inGarden = false
+    private var showsGrowth = false
+    var demoPlaying = false   // see GardenFixture
 
     /// Tests pass stand-in controls, which also keeps the app from listening to or asking about Music and Spotify.
     init(testControls: PlaybackControls? = nil) {
@@ -68,14 +92,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         view.preferredFramesPerSecond = 60
         view.autoResizeDrawable = false   // the renderer picks the size
         view.delegate = renderer
-        let snapshots = CommandLine.arguments.contains("--snapshots")
+        let snapshots = CommandLine.arguments.contains { $0 == "--snapshots" || $0 == "--garden-snapshots" }
         renderer.directing = !snapshots && UserDefaults.standard.bool(forKey: "director")
         renderer.ripples = !snapshots && UserDefaults.standard.bool(forKey: "ripples")
         view.onMouseMove = { [weak self] point in
             guard let self else { return }
-            if self.renderer.ripples { self.renderer.ripple(at: point) }
+            if self.renderer.ripples && !self.inGarden { self.renderer.ripple(at: point) }
             else { self.showTitle(for: 3) }
         }
+        view.onDrag = { [weak self] dx, dy in
+            guard let self, self.inGarden else { return false }
+            self.renderer.garden.drag(dx: dx, dy: dy)
+            return true
+        }
+        view.onScroll = { [weak self] amount in
+            guard let self, self.inGarden else { return false }
+            self.renderer.garden.scroll(amount)
+            return true
+        }
+        view.ignoresKey = { [weak self] key in self?.inGarden == true && ["a", "r"].contains(key.lowercased()) }
         let host = PassthroughHost(rootView: Overlay(model: model))
         host.frame = frame
         host.autoresizingMask = [.width, .height]
@@ -101,15 +136,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
 
         renderer.onFrame = { [weak self] in self?.frameTick() }
-        music.onTrack = { [weak self] track, art in
-            if self?.model.track != track {
-                self?.renderer.trackChanged()
-                self?.model.track = track
-                self?.showTitle(for: 6)
-            }
-            self?.renderer.setArtwork(CommandLine.arguments.contains("--no-artwork") ? nil : art)
+        music.onTrack = { [weak self] in self?.receive($0, artwork: nil, searching: $1) }
+        music.onArtwork = { [weak self] in self?.receive($0, artwork: $1) }
+        music.onTiming = { [weak self] in self?.renderer.garden.observe($1, of: $0) }
+        renderer.garden.onFailure = { [weak self] error in
+            NSLog("Garden Mode failed: %@", String(describing: error))
+            self?.leaveGarden()
+            self?.status("Garden is unavailable right now")
         }
+        if GardenFixture.startIfAsked(self) { return }
         if !isTest {
+            if !CommandLine.arguments.contains("--no-artwork") { renderer.garden.memory = GardenMemory() }
             music.start()
             tap.start()
         }
@@ -119,6 +156,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillTerminate(_ notification: Notification) { tap.stop() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    /// A new song, a correction to the current one, or the result of looking for its cover.
+    /// While `searching`, the last cover's colours stay for a moment rather than flashing to the standard ones.
+    func receive(_ track: Track, artwork: CGImage?, searching: Bool = false) {
+        let sameSong = track.isSameSong(as: model.track)
+        let ignoresCovers = CommandLine.arguments.contains("--no-artwork")
+        if artwork != nil && !ignoresCovers {
+            renderer.setArtwork(artwork)
+            oldCoverUntil = nil
+        } else if !sameSong && searching && !ignoresCovers {
+            oldCoverUntil = Date().addingTimeInterval(Garden.coverPatience)
+        } else if !sameSong || (oldCoverUntil != nil && !searching) {
+            dropCover()
+        }
+        if track != model.track || artwork != nil {
+            model.track = track
+            let cover = oldCoverUntil == nil ? renderer.coverMean : nil
+            renderer.garden.setSong(track, cover: cover, coverPending: !ignoresCovers && cover == nil)
+        }
+        if !sameSong {
+            renderer.trackChanged()
+            showTitle(for: 6)
+        }
+    }
+
+    private func dropCover() {
+        renderer.setArtwork(nil)
+        oldCoverUntil = nil
+    }
+
     private func showTitle(for seconds: Double) {
         hideTitleAt = max(hideTitleAt, Date().addingTimeInterval(seconds))
         if !model.visible { model.visible = true }
@@ -126,19 +192,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func frameTick() {
         let now = Date()
+        if let until = oldCoverUntil, now > until { dropCover() }
         if !model.status.isEmpty && now > hideStatusAt { model.status = "" }
-        let playing = music.state == .playing
+        let playing = demoPlaying || music.state == .playing
         renderer.isPlaying = playing
         playingSince = playing ? (playingSince ?? now) : nil
 
         let fullScreen = window.styleMask.contains(.fullScreen)
         if model.visible, now > hideTitleAt {
             model.visible = false
+            showsGrowth = false
             if fullScreen { NSCursor.setHiddenUntilMouseMoves(true) }
+        }
+
+        // Keep the last text while the title fades out.
+        if model.visible {
+            let growth = inGarden && showsGrowth ? growthText : ""
+            if model.garden != growth { model.garden = growth }
         }
 
         var notice = ""
         switch music.state {
+        case _ where demoPlaying: break
         case .notRunning: notice = "Open Music or Spotify and play something."
         case .noAccess: notice = "To show song titles and artwork, allow this app to control \(music.player.name) in System Settings > Privacy & Security > Automation."
         case .playing where now.timeIntervalSince(playingSince ?? now) > 8 && now.timeIntervalSince(tap.buffer.lastSound) > 8:
@@ -154,6 +229,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ProcessInfo.processInfo.endActivity(activity)
             awake = nil
         }
+    }
+
+    // MARK: Garden
+
+    @objc private func toggleGarden() {
+        guard !isKeyRepeat else { return }
+        if inGarden { leaveGarden() } else { enterGarden() }
+    }
+
+    /// Director and ripples are only suspended, never switched off, so leaving needs no restoring.
+    func enterGarden() {
+        inGarden = true
+        renderer.garden.open()
+        music.interval = 2
+        status("Garden · Drag to look around")
+    }
+    private func leaveGarden() {
+        guard inGarden else { return }
+        inGarden = false
+        showsGrowth = false
+        renderer.garden.close()
+        music.interval = 5
+    }
+
+    var growthText: String {
+        guard let progress = renderer.garden.clock.songProgress(at: CACurrentMediaTime()) else { return "Garden growing" }
+        return "Garden \(Int((progress * 100).rounded()))% grown"
     }
 
     // MARK: Menu
@@ -180,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("Director Mode", #selector(toggleDirector), "a"),
             item("Pointer Ripples", #selector(toggleRipples), "r"),
             item("Show Song Info", #selector(songInfo), "i"),
+            item("Garden Mode", #selector(toggleGarden), "g"),
             .separator()
         ] + VisualScene.allCases.map {
             item($0.title, #selector(pickScene(_:)), "\($0.rawValue + 1)", tag: $0.rawValue)
@@ -205,6 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let prefix = action.keyEquivalentModifierMask.contains(.command) ? "⌘" : ""
                 let entry = action.copy() as! NSMenuItem
                 entry.title = "\(prefix)\(key)    \(action.title)"
+                entry.representedObject = "\(prefix)\(key)    "   // for titles that change, see validateMenuItem
                 entry.keyEquivalent = ""
                 help.addItem(entry)
             }
@@ -215,6 +319,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     "Double-click to toggle full screen."] {
             help.addItem(NSMenuItem(title: tip, action: nil, keyEquivalent: ""))
         }
+        help.addItem(.sectionHeader(title: "In the Garden"))
+        for tip in ["G opens the garden, and returns to your scene.", "Drag to look around. Scroll to zoom.",
+                    "I shows how much has grown.", "Director and ripples wait until you leave."] {
+            help.addItem(NSMenuItem(title: tip, action: nil, keyEquivalent: ""))
+        }
         let holder = NSMenuItem()
         holder.submenu = help
         bar.addItem(holder)
@@ -223,9 +332,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(toggleDirector) { item.state = renderer.directing ? .on : .off }
-        if item.action == #selector(toggleRipples) { item.state = renderer.ripples ? .on : .off }
-        if item.action == #selector(pickScene(_:)) { item.state = item.tag == renderer.scene.rawValue ? .on : .off }
+        // Help has its own copies of these items, with the key in front of the title.
+        func title(_ text: String) { item.title = (item.representedObject as? String ?? "") + text }
+        switch item.action {
+        case #selector(toggleDirector):
+            item.state = renderer.directing ? .on : .off
+            title(inGarden ? "Director Mode (paused in the garden)" : "Director Mode")
+            return !inGarden
+        case #selector(toggleRipples):
+            item.state = renderer.ripples ? .on : .off
+            title(inGarden ? "Pointer Ripples (paused in the garden)" : "Pointer Ripples")
+            return !inGarden
+        case #selector(songInfo): title(inGarden ? "Show Song and Garden Info" : "Show Song Info")
+        case #selector(toggleGarden):
+            item.state = inGarden ? .on : .off
+            title(inGarden ? "Leave the Garden" : "Garden Mode")
+        case #selector(pickScene(_:)): item.state = item.tag == renderer.scene.rawValue && !inGarden ? .on : .off
+        default: break
+        }
         return true
     }
 
@@ -235,22 +359,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func toggleDirector() {
+        guard !inGarden else { return }
         renderer.directing.toggle()
         status(renderer.directing ? "Director on" : "Director off")
         UserDefaults.standard.set(renderer.directing, forKey: "director")
     }
     @objc private func toggleRipples() {
+        guard !inGarden else { return }
         renderer.ripples.toggle()
         status(renderer.ripples ? "Ripples on · Move to make waves" : "Ripples off")
         UserDefaults.standard.set(renderer.ripples, forKey: "ripples")
     }
-    @objc private func songInfo() { showTitle(for: 4) }
+    @objc private func songInfo() {
+        showsGrowth = inGarden
+        showTitle(for: 4)
+    }
     @objc private func pickScene(_ sender: NSMenuItem) {
+        leaveGarden()
         if renderer.directing { toggleDirector() }
         renderer.show(VisualScene(rawValue: sender.tag)!)
     }
     @objc private func nextScene() {
         guard !isKeyRepeat else { return }
+        leaveGarden()
         if renderer.directing { toggleDirector() }
         renderer.show(VisualScene(rawValue: (renderer.scene.rawValue + 1) % VisualScene.allCases.count)!)
     }

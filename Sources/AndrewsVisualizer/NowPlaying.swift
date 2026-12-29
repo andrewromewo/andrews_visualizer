@@ -5,6 +5,38 @@ struct Track: Equatable {
     var title = ""
     var artist = ""
     var album = ""
+    var albumArtist = ""
+    var genre = ""
+    /// The player's own identifier, if it has one.
+    var id = ""
+    var bpm: Int?
+    /// Where Spotify says the cover is.
+    var artworkLink = ""
+
+    /// True when only details differ, such as a genre or an artist that arrived late.
+    func isSameSong(as other: Track) -> Bool {
+        guard player == other.player else { return false }
+        let sameNames = title == other.title && artist == other.artist && album == other.album
+        guard !id.isEmpty, !other.id.isEmpty else { return sameNames }
+        // Some streams keep one identifier while the songs change, often with no artist or album.
+        // So the title must match, and the other names may be missing but must not disagree.
+        func agree(_ a: String, _ b: String) -> Bool { a == b || a.isEmpty || b.isEmpty }
+        return id == other.id && title == other.title && agree(artist, other.artist) && agree(album, other.album)
+    }
+
+    /// Keeps details that a later, less complete reading of the same song left out.
+    func filled(from earlier: Track) -> Track {
+        guard isSameSong(as: earlier) else { return self }
+        var t = self
+        if t.artist.isEmpty { t.artist = earlier.artist }
+        if t.album.isEmpty { t.album = earlier.album }
+        if t.albumArtist.isEmpty { t.albumArtist = earlier.albumArtist }
+        if t.genre.isEmpty { t.genre = earlier.genre }
+        if t.id.isEmpty { t.id = earlier.id }
+        if t.bpm == nil { t.bpm = earlier.bpm }
+        if t.artworkLink.isEmpty { t.artworkLink = earlier.artworkLink }
+        return t
+    }
 }
 
 protocol PlaybackControls {
@@ -18,23 +50,32 @@ protocol PlaybackControls {
 final class NowPlaying: PlaybackControls {
     enum State { case notRunning, stopped, paused, playing, noAccess }
 
-    struct Reading {
-        var player: Player
-        var state: State
-        var track: Track?
-        var artworkLink = ""   // Spotify only
-    }
-
     private(set) var state = State.stopped
     private(set) var player = Player.music
-    var onTrack: ((Track, CGImage?) -> Void)?
+    private(set) var track = Track()
+    /// A new song or a correction, sent without waiting for its cover. True if a cover is being looked for.
+    var onTrack: ((Track, Bool) -> Void)?
+    /// The result of each look for the current song's cover. Nil if there was none, though a later look may find it.
+    var onArtwork: ((Track, CGImage?) -> Void)?
+    /// Sent with every reading, including the ones that find the same song. Can arrive before `onTrack`.
+    var onTiming: ((Track, PlaybackTiming) -> Void)?
+    /// Garden Mode reads more often, to notice seeks.
+    var interval = 5.0 {
+        didSet { if timer != nil, interval != oldValue { schedule(); refresh() } }
+    }
 
     private let queue = DispatchQueue(label: "visualizer.nowplaying")
+    private var active: Player?    // only used on `queue`
     private var timer: Timer?
-    // The rest is only touched on `queue`.
-    private var active: Player?
-    private var retries = 0
-    private var lastRead = Track()
+    /// Looks for a cover without holding up anything else, and replies on the main thread.
+    private let findArtwork: (Track, @escaping (CGImage?) -> Void) -> Void
+    private var looks = 0          // left for this song
+    private var request = 0        // the latest look; replies to older ones are dropped
+    private var isLooking = false
+
+    init(findArtwork: @escaping (Track, @escaping (CGImage?) -> Void) -> Void = NowPlaying.readArtwork) {
+        self.findArtwork = findArtwork
+    }
 
     func start() {
         for player in Player.allCases {
@@ -42,15 +83,23 @@ final class NowPlaying: PlaybackControls {
                 forName: player.changeNotification, object: nil, queue: .main
             ) { [weak self] _ in self?.refresh() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
+        schedule()
         refresh()
     }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
+    }
+
+    /// The app being followed, or an open one if that has quit. Only used on `queue`.
+    private var target: Player? { ([active].compactMap { $0 } + Player.allCases).first(where: \.isRunning) }
 
     /// Says exactly "play" or "pause" rather than toggling, and reports what happened.
     func playPause(then report: @escaping (String) -> Void) {
         queue.async { [self] in
             var message = "Open Music or Spotify to play something"
-            if let player = active, player.isRunning {
+            if let player = target {
                 let result = Self.osascript("""
                 tell application "\(player.name)"
                     if player state is playing then
@@ -72,7 +121,7 @@ final class NowPlaying: PlaybackControls {
 
     private func send(_ command: @escaping (Player) -> String) {
         queue.async { [self] in
-            guard let player = active, player.isRunning else { return }
+            guard let player = target else { return }
             _ = Self.osascript("tell application \"\(player.name)\" to \(command(player))")
         }
     }
@@ -81,27 +130,10 @@ final class NowPlaying: PlaybackControls {
         queue.async { [self] in
             // Only ask apps that are open: asking would launch them.
             let readings = Player.allCases.filter(\.isRunning).map(Self.read)
-            guard let reading = Self.choose(from: readings, current: active) else {
-                active = nil
-                DispatchQueue.main.async { self.state = .notRunning }
-                return
-            }
-            active = reading.player
-            DispatchQueue.main.async {
-                self.state = reading.state
-                self.player = reading.player
-            }
-
-            guard let track = reading.track else { return }
-            let changed = track != lastRead
-            if changed { retries = 3 }
-            else if retries > 0 { retries -= 1 }
-            else { return }
-            lastRead = track
-            let art = reading.player == .music ? Self.musicArtwork() : Self.download(reading.artworkLink)
-            if art != nil { retries = 0 }
-            guard changed || art != nil else { return }
-            DispatchQueue.main.async { self.onTrack?(track, art) }
+            let chosen = Self.choose(from: readings, current: active)
+            active = chosen?.player
+            let reading = chosen ?? Reading(output: "notrunning", error: "", at: CACurrentMediaTime())
+            DispatchQueue.main.async { self.handle(reading) }
         }
     }
 
@@ -114,31 +146,103 @@ final class NowPlaying: PlaybackControls {
             ?? candidates.first
     }
 
+    /// Each detail is read on its own, because some kinds of track lack some of them.
     private static func read(_ player: Player) -> Reading {
-        // Spotify gives a web link to the cover. Local files may not have one.
-        let link = player == .spotify ? "try\nset link to artwork url of current track\nend try" : ""
+        let details = player.details.map { "try\nset end of found to (\($0)) as text\non error\nset end of found to \"\"\nend try" }
         let result = osascript("""
+        if application "\(player.name)" is not running then return "notrunning"
         tell application "\(player.name)"
             set s to "playing"
             if player state is stopped then return "stopped"
             if player state is paused then set s to "paused"
-            set link to ""
-            \(link)
-            set d to character id 31
-            return s & d & (name of current track) & d & (artist of current track) & d & (album of current track) & d & link
+            set t to current track
+            set found to {s}
+            \(details.joined(separator: "\n"))
         end tell
+        set AppleScript's text item delimiters to character id 31
+        return found as text
         """)
-        return parse(result.output, error: result.error, from: player)
+        return Reading(output: result.output, error: result.error, at: CACurrentMediaTime(), from: player)
     }
 
-    static func parse(_ output: String, error: String, from player: Player) -> Reading {
-        let parts = output.components(separatedBy: "\u{1F}")
-        guard parts.count == 5 else {
-            return Reading(player: player, state: error.contains("-1743") ? .noAccess : .stopped)
+    /// Main thread only.
+    func handle(_ reading: Reading) {
+        state = reading.state
+        player = reading.player
+        guard let found = reading.track else { return }
+        let next = found.filled(from: track)
+        if let timing = reading.timing { onTiming?(next, timing) }
+        if next != track {
+            if !next.isSameSong(as: track) { isLooking = false }   // the old song's look no longer counts
+            track = next
+            looks = 4
+            onTrack?(next, true)
         }
-        return Reading(player: player, state: parts[0] == "playing" ? .playing : .paused,
-                       track: Track(player: player, title: parts[1], artist: parts[2], album: parts[3]),
-                       artworkLink: parts[4] == "missing value" ? "" : parts[4])
+        guard looks > 0, !isLooking else { return }
+        looks -= 1
+        isLooking = true
+        request += 1
+        let number = request
+        findArtwork(track) { [weak self] art in
+            guard let self, number == self.request, self.isLooking else { return }
+            self.isLooking = false
+            if art != nil { self.looks = 0 }
+            self.onArtwork?(self.track, art)
+        }
+    }
+
+    private static func readArtwork(of track: Track, then reply: @escaping (CGImage?) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            let art = track.player == .music ? musicArtwork(of: track) : download(track.artworkLink)
+            DispatchQueue.main.async { reply(art) }
+        }
+    }
+
+    /// One reply from a player, with every detail optional.
+    struct Reading {
+        var player = Player.music
+        var state = State.stopped
+        var track: Track?
+        var timing: PlaybackTiming?
+
+        init(player: Player, state: State) { (self.player, self.state) = (player, state) }
+
+        /// `output` is the play state followed by the player's `details`, in order.
+        init(output: String, error: String, at now: Double, from player: Player = .music) {
+            self.player = player
+            // AppleScript's way of saying that something is unknown.
+            let parts = output.components(separatedBy: "\u{1F}").map { $0 == "missing value" ? "" : $0 }
+            switch parts[0] {
+            case "notrunning": state = .notRunning
+            case "playing": state = .playing
+            case "paused": state = .paused
+            case "stopped": state = .stopped
+            default: state = error.contains("-1743") ? .noAccess : .stopped
+            }
+            guard parts.count == 1 + player.details.count else { return }
+            var found = Track(player: player, title: parts[1], artist: parts[2], album: parts[3], albumArtist: parts[4], id: parts[5])
+            guard !found.title.isEmpty || !found.id.isEmpty else { return }   // between songs
+            // Some regions write a decimal comma.
+            func number(_ text: String) -> Double? { Double(text.replacingOccurrences(of: ",", with: ".")) }
+            var length = number(parts[7])
+            switch player {
+            case .music:
+                found.genre = parts[8]
+                if let bpm = Int(parts[9]), bpm > 0 { found.bpm = bpm }
+            case .spotify:
+                length = length.map { $0 / 1000 }   // Spotify counts in milliseconds
+                found.artworkLink = parts[8]
+            }
+            track = found
+            timing = PlaybackTiming(position: number(parts[6]), duration: length, observedAt: now)
+        }
+    }
+
+    /// Whether a reply of title and identifier still names this song. Different songs can share a title.
+    static func confirms(_ reply: String, _ track: Track) -> Bool {
+        let parts = reply.components(separatedBy: "\u{1F}")
+        guard parts.count == 2, parts[0] == track.title else { return false }
+        return parts[1].isEmpty || track.id.isEmpty || parts[1] == track.id
     }
 
     /// Fetches a cover over HTTPS, keeping no cookies or cache.
@@ -158,15 +262,27 @@ final class NowPlaying: PlaybackControls {
         return done.wait(timeout: .now() + 8) == .success ? image : nil
     }
 
-    private static func musicArtwork() -> CGImage? {
+    /// Nil if there is no cover, or if the song changed while it was being read.
+    private static func musicArtwork(of track: Track) -> CGImage? {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("visualizer-art-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
-        _ = osascript("""
+        let result = osascript("""
         tell application "Music" to set artData to raw data of artwork 1 of current track
         set f to open for access POSIX file "\(file.path)" with write permission
         write artData to f
         close access f
+        set {n, i} to {"", ""}
+        tell application "Music"
+            try
+                set n to name of current track
+            end try
+            try
+                set i to persistent ID of current track
+            end try
+        end tell
+        return n & character id 31 & i
         """)
+        guard confirms(result.output, track) else { return nil }
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }

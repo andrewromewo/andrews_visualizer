@@ -3,6 +3,7 @@ import simd
 
 /// Four colours taken from the album artwork: a dark ground and three accents.
 struct Palette {
+    private(set) var coverMean: SIMD3<Float>?
     var ground: SIMD3<Float>
     var accents: [SIMD3<Float>]
 
@@ -30,6 +31,7 @@ struct Palette {
 
         // k-means, seeded with mutually distant pixels so small vivid areas get a cluster.
         var centers = [pixels.reduce(.zero, +) / Float(pixels.count)]
+        coverMean = centers[0]
         while centers.count < 8 {
             centers.append(pixels.max { a, b in
                 centers.map { simd_distance_squared(a, $0) }.min()! < centers.map { simd_distance_squared(b, $0) }.min()!
