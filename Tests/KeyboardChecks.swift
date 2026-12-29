@@ -197,6 +197,12 @@ enum KeyboardChecks {
         delegate.receive(spotify(1), artwork: GardenChecks.cover(0.5))
         settle()
         require(!delegate.inGarden && searches == 0, "Songs outside the garden should not be looked up")
+        delegate.receive(Track(player: .music), artwork: nil)   // Music took over and has not named a song
+        press("g", 5, false)
+        settle()
+        require(searches == 0 && renderer.coverMean == nil, "The song left behind in Spotify should not be looked up")
+        press("g", 5, false)
+        delegate.receive(spotify(1), artwork: GardenChecks.cover(0.5))
         press("g", 5, false)
         settle()
         require(searches == 1 && renderer.garden.identity.genre == .country, "Entering the garden should find the genre")

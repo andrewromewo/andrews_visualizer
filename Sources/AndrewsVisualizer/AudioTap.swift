@@ -51,7 +51,7 @@ final class SampleBuffer {
     }
 }
 
-/// Listens to the output of Music and Spotify, and nothing else, through a Core Audio
+/// Listens to the output of Music or Spotify, whichever is followed, and nothing else, through a Core Audio
 /// process tap. Reconnects by itself when they open or quit, or permission is granted late.
 final class AudioTap {
     let buffer = SampleBuffer()
@@ -59,6 +59,7 @@ final class AudioTap {
     private let control = DispatchQueue(label: "visualizer.tap.control")
     private let io = DispatchQueue(label: "visualizer.tap.io", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
+    private var source: Player?    // nil for either
     private var processes: [AudioObjectID] = []
     private var tap = AudioObjectID(kAudioObjectUnknown)
     private var aggregate = AudioObjectID(kAudioObjectUnknown)
@@ -73,6 +74,15 @@ final class AudioTap {
         timer = t
     }
 
+    /// Hears only this app, or either if nil.
+    func follow(_ player: Player?) {
+        control.async { [self] in
+            guard player != source else { return }
+            source = player
+            if connectedAt != .distantPast { check() }   // otherwise the first check will use it
+        }
+    }
+
     func stop() {
         // Connecting blocks while macOS shows its permission prompt, so don't wait
         // forever: the system cleans up the tap when the app exits anyway.
@@ -80,13 +90,14 @@ final class AudioTap {
         control.async { [self] in
             timer?.cancel()
             disconnect()
+            connectedAt = .distantPast
             done.signal()
         }
         _ = done.wait(timeout: .now() + 0.5)
     }
 
     private func check() {
-        let current = Self.playerProcesses()
+        let current = Self.processes(of: source.map { [$0] } ?? Player.allCases)
         if current != processes { disconnect() }
         guard !current.isEmpty else { return }
 
@@ -178,8 +189,8 @@ final class AudioTap {
                                    mElement: kAudioObjectPropertyElementMain)
     }
 
-    /// Every process of a supported player that has opened an audio connection.
-    private static func playerProcesses() -> [AudioObjectID] {
+    /// Every process of these players that has opened an audio connection.
+    private static func processes(of players: [Player]) -> [AudioObjectID] {
         let system = AudioObjectID(kAudioObjectSystemObject)
         var address = address(kAudioHardwarePropertyProcessObjectList)
         var size: UInt32 = 0
@@ -188,7 +199,7 @@ final class AudioTap {
         guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &all) == noErr else { return [] }
         return all.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).filter { process in
             let id = bundleID(process)
-            return Player.allCases.contains { $0.owns(process: id) }
+            return players.contains { $0.owns(process: id) }
         }.sorted()
     }
 

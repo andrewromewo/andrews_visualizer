@@ -141,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         renderer.onFrame = { [weak self] in self?.frameTick() }
         music.onTrack = { [weak self] in self?.receive($0, artwork: nil, searching: $1) }
         music.onArtwork = { [weak self] in self?.receive($0, artwork: $1) }
+        music.onSource = { [weak self] in self?.tap.follow($0) }
         music.onTiming = { [weak self] in self?.renderer.garden.observe($1, of: $0) }
         renderer.garden.onFailure = { [weak self] error in
             NSLog("Garden Mode failed: %@", String(describing: error))
@@ -182,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if !sameSong {
             renderer.trackChanged()
-            showTitle(for: 6)
+            if !track.isBlank { showTitle(for: 6) }
         }
     }
 
@@ -196,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func lookUpGenre() {
         let track = model.track
         if let asked = genreAsked, !asked.isSameSong(as: track) { genreAsked = nil }
-        guard inGarden, genreAsked == nil, let genres, genres.wants(track) else { return }
+        guard inGarden, music.state != .notRunning, genreAsked == nil, let genres, genres.wants(track) else { return }
         genreAsked = track
         genres.find(track) { [weak self] genre in
             guard let self, let asked = self.genreAsked, asked.isSameSong(as: track) else { return }

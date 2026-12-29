@@ -222,7 +222,7 @@ final class Garden {
         isOpen = true
         guard coverWait <= 0 else { return }
         coverFixed = true
-        if song != Track() { memory?.remember(identity.setting, for: Self.memoryKey(song)) }
+        if !song.isBlank { memory?.remember(identity.setting, for: Self.memoryKey(song)) }
         prepare()
     }
     func close() {
@@ -272,7 +272,7 @@ final class Garden {
     /// so a place picked without the genre does not stick.
     private static func memoryKey(_ song: Track) -> UInt64 {
         let track = GardenIdentity(song).track
-        return song.player == .spotify && !song.genre.isEmpty ? stableHash("genre", from: track) : track
+        return song.player == .spotify && !song.genre.isEmpty ? stableHash(GardenIdentity.normalize(song.genre), from: track) : track
     }
 
     private func choosePlace() {
@@ -282,7 +282,7 @@ final class Garden {
         let complete = GardenIdentity(song, cover: cover, selection: selection)
         if isOpen {
             coverFixed = true
-            memory?.remember(complete.setting, for: Self.memoryKey(song))
+            if !song.isBlank { memory?.remember(complete.setting, for: Self.memoryKey(song)) }
         }
         guard complete != identity || undecided else { return }
         (identity, undecided) = (complete, false)

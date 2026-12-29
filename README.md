@@ -53,13 +53,15 @@ This builds `build/Andrew's Visualizer.app` and opens it. On first launch macOS 
 - **System audio recording**, to follow the sound. Nothing is recorded or saved.
 - **Control of Music or Spotify**, for the song's details, artwork and position, and the playback keys. It asks once for each app you use.
 
-Spotify needs its Mac app, not the web player. Spotify shares album covers as web links, so the visualizer downloads each cover from Spotify. In Garden Mode it also looks up each Spotify song's genre by sending the artist and title to Apple's public song search. You can turn that off in the Scene menu. With Music it never goes online.
+Spotify needs its Mac app, not the web player.
+
+When following Music, the visualizer makes no network requests of its own. When following Spotify, it downloads album artwork using links supplied by Spotify. In Garden Mode, it can also send the artist and song title to Apple's public song search to identify the genre. That is on by default, and you can turn it off under **Scene → Look Up Spotify Genres**. Genres already found stay on your Mac. No audio is recorded, saved or uploaded.
 
 You can change both later in System Settings > Privacy & Security. The app is signed locally, so macOS may ask again after a rebuild.
 
 ### Music and Spotify together
 
-If both are playing, the visualizer stays with the one it was already showing. Pause that one to switch. The playback keys control whichever app it is following.
+If both are playing, the visualizer stays with the one it was already showing, and moves only to that one's sound. Pause that one to switch. If macOS is not letting it ask an app what is playing, it may listen to both. The playback keys control whichever app it is following.
 
 ### If nothing moves
 
@@ -118,7 +120,7 @@ Run `bash Tests/check.sh` on a Mac with Metal to check Director timing, scene tr
 
 ## How it works
 
-- `AudioTap.swift`: Core Audio process tap on Music and Spotify
+- `AudioTap.swift`: Core Audio process tap on whichever of Music and Spotify is followed
 - `Analyzer.swift`: FFT, log-spaced spectrum, automatic gain, beat detection
 - `Director.swift`: the scene list, and choosing scenes to suit the music
 - `GenreLookup.swift`: finds the genres of Spotify songs for the garden

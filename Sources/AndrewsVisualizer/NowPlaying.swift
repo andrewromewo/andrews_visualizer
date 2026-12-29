@@ -24,6 +24,9 @@ struct Track: Equatable {
         return id == other.id && title == other.title && agree(artist, other.artist) && agree(album, other.album)
     }
 
+    /// True when there is no song, such as just after switching to an app that has not named one.
+    var isBlank: Bool { title.isEmpty && id.isEmpty }
+
     /// Keeps details that a later, less complete reading of the same song left out.
     func filled(from earlier: Track) -> Track {
         guard isSameSong(as: earlier) else { return self }
@@ -59,6 +62,8 @@ final class NowPlaying: PlaybackControls {
     var onArtwork: ((Track, CGImage?) -> Void)?
     /// Sent with every reading, including the ones that find the same song. Can arrive before `onTrack`.
     var onTiming: ((Track, PlaybackTiming) -> Void)?
+    /// The app whose sound to follow, or nil for either. Sent with every reading.
+    var onSource: ((Player?) -> Void)?
     /// Garden Mode reads more often, to notice seeks.
     var interval = 5.0 {
         didSet { if timer != nil, interval != oldValue { schedule(); refresh() } }
@@ -132,8 +137,12 @@ final class NowPlaying: PlaybackControls {
             let readings = Player.allCases.filter(\.isRunning).map(Self.read)
             let chosen = Self.choose(from: readings, current: active)
             active = chosen?.player
-            let reading = chosen ?? Reading(output: "notrunning", error: "", at: CACurrentMediaTime())
-            DispatchQueue.main.async { self.handle(reading) }
+            let source = Self.source(from: readings, chosen: chosen)
+            DispatchQueue.main.async {
+                // With nothing open, the last song stays on show.
+                self.handle(chosen ?? Reading(player: self.player, state: .notRunning))
+                self.onSource?(source)
+            }
         }
     }
 
@@ -144,6 +153,14 @@ final class NowPlaying: PlaybackControls {
         return candidates.first { $0.player == current }
             ?? candidates.first { $0.state == .paused }
             ?? candidates.first
+    }
+
+    /// Only the followed app should be heard. But if nothing is known to be playing and an app will
+    /// not say what it is doing, that app may be the one making the sound, so listen to either.
+    static func source(from readings: [Reading], chosen: Reading?) -> Player? {
+        guard let chosen else { return nil }
+        if chosen.state != .playing, readings.contains(where: { $0.state == .noAccess }) { return nil }
+        return chosen.player
     }
 
     /// Each detail is read on its own, because some kinds of track lack some of them.
@@ -168,7 +185,15 @@ final class NowPlaying: PlaybackControls {
     /// Main thread only.
     func handle(_ reading: Reading) {
         state = reading.state
-        player = reading.player
+        if reading.player != player {
+            // Nothing from the app left behind may arrive late or linger, even if the new one has no song yet.
+            player = reading.player
+            (looks, isLooking) = (0, false)
+            request += 1
+            let hadSong = !track.isBlank
+            track = Track(player: player)
+            if hadSong && reading.track == nil { onTrack?(track, false) }
+        }
         guard let found = reading.track else { return }
         let next = found.filled(from: track)
         if let timing = reading.timing { onTiming?(next, timing) }

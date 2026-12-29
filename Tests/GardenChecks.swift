@@ -598,6 +598,14 @@ enum GardenChecks {
         require(GenreLookup.genre(in: mixed, for: song("Halo")) == "R&B/Soul", "The same song by the same artist should win")
         require(GenreLookup.genre(in: genreReply([("Tribute Band", "Halo", "Karaoke")]), for: song("Halo")) == "", "Another artist's genre should not count")
         require(GenreLookup.genre(in: Data("oops".utf8), for: song("Halo")) == nil)
+        func genre(_ artist: String, _ title: String, _ reply: (String, String, String)) -> String? {
+            GenreLookup.genre(in: genreReply([reply]), for: Track(player: .spotify, title: title, artist: artist, id: "spotify:track:1"))
+        }
+        require(genre("Art", "Song", ("The Carters", "Song", "Hip-Hop/Rap")) == "", "Part of a name is another artist")
+        require(genre("The Carters", "Song", ("Art", "Song", "Jazz")) == "")
+        require(genre("Art", "Song", ("Art", "Other", "Jazz")) == "Jazz", "Another song by the same artist will do")
+        require(genre("Art", "Song", ("Someone & Art", "Song", "Jazz")) == "Jazz" && genre("Art", "Song", ("Bob feat. Art", "Song", "Jazz")) == "Jazz")
+        require(genre("Art", "Song", ("Someone & Art", "Other", "Jazz")) == "", "A shared credit counts only for the same song")
 
         var asked = 0, answer: Data? = nil
         func lookup() -> GenreLookup { GenreLookup(defaults: defaults) { _, reply in asked += 1; reply(answer) } }
