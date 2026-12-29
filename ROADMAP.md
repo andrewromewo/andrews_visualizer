@@ -11,6 +11,7 @@ Released. The visualizer follows whichever of Music and Spotify is playing, find
 ## 1.3 — The Desktop Update
 
 - [ ] **Downloadable Mac app** — Sign the app with Developer ID, notarize it with Apple and offer a disk image (`.dmg`) that people can download and drag into Applications.
+- [ ] **Intermittent Apple Music radio artwork** — During a 1.3 preview test, Music reported zero artworks for the current track. Grooves showed fallback colours while the title and audio still worked. Library tracks were unaffected. Radio covers had worked earlier and returned after the Tailscale exit node was disabled. The cause is unconfirmed. If it recurs, compare the same radio track with the exit node on and off, checking both Music’s displayed cover and the artwork count it reports to the visualizer.
 
 ## 1.4
 
