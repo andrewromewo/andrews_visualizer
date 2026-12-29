@@ -92,6 +92,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var hasArt = false
     private var palette = Palette.standard
     private var paletteGoal = Palette.standard
+    var coverMean: SIMD3<Float>? { paletteGoal.coverMean }
     private let composite: MTLRenderPipelineState
     private var targets: [VisualScene: MTLTexture] = [:]
     private var row = 0.0

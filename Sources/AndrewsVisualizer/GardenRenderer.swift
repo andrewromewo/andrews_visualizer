@@ -16,6 +16,7 @@ private struct GardenUniforms {
     var gust = SIMD4<Float>.zero
     var right = SIMD4<Float>.zero
     var up = SIMD4<Float>.zero
+    var style = SIMD4<Float>.zero
     var moss = SIMD4<Float>.zero
     var accents = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
     var bursts = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
@@ -185,6 +186,14 @@ final class Garden {
 
     private var song = Track()
     private(set) var identity = GardenIdentity(Track())
+    // The cover helps choose the place, so a new song waits briefly for it. Once the garden has
+    // shown a place, a later cover only changes the colours.
+    static let coverPatience = 3.0
+    private var cover: SIMD3<Float>?
+    private var selection: GardenSetting?
+    private var coverWait = 0.0      // seconds left
+    private var coverFixed = false
+    private var undecided = false    // the current song has no place yet
     private var waiting: (song: Track, timing: PlaybackTiming)?   // arrived before its song did
     private(set) var clock = GrowthClock()
     private(set) var motion = GardenMotion()
@@ -208,6 +217,8 @@ final class Garden {
     func open() {
         guard !isOpen else { return }
         isOpen = true
+        guard coverWait <= 0 else { return }
+        coverFixed = true
         prepare()
     }
     func close() {
@@ -215,24 +226,42 @@ final class Garden {
         if opacity == 0 { release() }
     }
 
-    /// Called for a new song and for corrections to the current one.
-    func setSong(_ next: Track, at now: Double = CACurrentMediaTime()) {
+    /// Called for a new song and for corrections to the current one. `coverPending` means
+    /// that a cover may still arrive.
+    func setSong(_ next: Track, at now: Double = CACurrentMediaTime(),
+                 cover: SIMD3<Float>? = nil, coverPending: Bool = false, selection: GardenSetting? = nil) {
         let same = next.isSameSong(as: song)
         song = next.filled(from: song)
         if !same {
             clock.reset(at: now)
             renewing = true
+            (self.cover, self.selection, coverFixed) = (nil, nil, false)
+            coverWait = coverPending ? Self.coverPatience : 0
         }
+        if let cover, !coverFixed { self.cover = cover }
+        if let selection { self.selection = selection }
+        if cover != nil || selection != nil || !coverPending { coverWait = 0 }
         if let w = waiting, w.song.isSameSong(as: next) {
             clock.observe(w.timing)
             waiting = nil
         }
+        if coverWait > 0 {   // drop any request for the song before
+            undecided = true
+            incoming = nil
+            mailbox.withLockUnchecked { $0.latest += 1; $0.stage = nil }
+            return
+        }
+        choosePlace()
+    }
+
+    private func choosePlace() {
         // The world always follows from the fullest details known. If some arrive late it is
         // rebuilt with the same growth, so a replay that has them from the start looks the same.
         // `filled` only ever adds details, so a thinner reading cannot undo this.
-        let complete = GardenIdentity(song)
-        guard complete != identity else { return }
-        identity = complete
+        let complete = GardenIdentity(song, cover: cover, selection: selection)
+        if isOpen { coverFixed = true }
+        guard complete != identity || undecided else { return }
+        (identity, undecided) = (complete, false)
         if isOpen { prepare() }
     }
 
@@ -301,6 +330,10 @@ final class Garden {
 
     func advance(by dt: Double, at now: Double = CACurrentMediaTime(), playing: Bool, analyzer: Analyzer) {
         clock.setPlaying(playing, at: now)
+        if coverWait > 0 {
+            coverWait -= dt
+            if coverWait <= 0 { choosePlace() }
+        }
         guard isOpen || opacity > 0 else { return }
         time += dt
         collect()
@@ -312,7 +345,7 @@ final class Garden {
         if let stage = current, renewing || stage.world.identity != identity {
             // The old world keeps its last look while the mist closes over it.
             mist = min(1, mist + dt / 1.1)
-            if mist == 1, let next = stage.world.identity == identity ? stage : incoming {
+            if mist == 1, !undecided, let next = stage.world.identity == identity ? stage : incoming {
                 next.progress = goal
                 (current, incoming) = (next, nil)
                 renewing = false
@@ -406,6 +439,9 @@ final class Garden {
         u.gust = [motion.gustFront, motion.gustStrength, motion.treble, Float(time.truncatingRemainder(dividingBy: 3600))]
         u.right = SIMD4(right, width)
         u.up = SIMD4(up, height)
+        let identity = stage.world.identity
+        u.style.x = identity.growth == .reclaimed ? 1 : 0
+        u.style.y = [.penthouse, .lounge].contains(identity.setting) ? 1 : 0
         u.moss = SIMD4(stage.world.flora.moss, stage.world.flora.glow)
         u.accents = (SIMD4(light.accents[0], 1), SIMD4(light.accents[1], 1), SIMD4(light.accents[2], 1))
         u.bursts = (bursts[0], bursts[1], bursts[2], bursts[3])

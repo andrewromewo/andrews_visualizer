@@ -22,8 +22,17 @@ struct GardenWorld {
         var look = GardenRandom(identity.album, stream: "look")
         var plan = GardenRandom(identity.track, stream: "architecture"), props = GardenRandom(identity.track, stream: "props")
         var site = Site(faces: GardenRandom(identity.track, stream: "faces"))
-        GardenKits.build(identity.genre, &site, look: &look, plan: &plan, props: &props)
-        let flora = GardenKits.flora(identity.genre)
+        GardenKits.build(identity.setting, &site, look: &look, plan: &plan, props: &props)
+        var flora = GardenKits.flora(identity.setting)
+        switch identity.growth {
+        case .reclaimed: break
+        case .cultivated:
+            flora.meadow *= 0.38
+            flora.clusters = 0.9
+        case .luminous:
+            flora.glow = 1
+            flora.clusters = 0.75
+        }
         var planting = Planting(site: site, flora: flora, seed: identity.track)
         planting.plantEverything()
 
@@ -41,7 +50,7 @@ struct GardenWorld {
         }
         self.identity = identity
         self.flora = flora
-        mood = GardenKits.mood(identity.genre)
+        mood = GardenKits.mood(identity.setting)
         vertices = site.mesh.vertices
         indices = site.mesh.indices
         self.plants = plants
@@ -127,7 +136,7 @@ struct Planting {
             if t.kind == .palm { palm(y, size: t.size, early: t.early, &random) } else { tree(y, size: t.size, early: t.early, &random) }
         }
         random = GardenRandom(seed, stream: "ground")
-        meadow(&random)
+        if !site.isTerrace { meadow(&random) }
         random = GardenRandom(seed, stream: "beds")
         for bed in site.beds { fill(bed.plot, y: bed.y, rich: bed.rich, &random) }
         random = GardenRandom(seed, stream: "pots")
@@ -135,7 +144,7 @@ struct Planting {
         random = GardenRandom(seed, stream: "water")
         lilies(&random)
         random = GardenRandom(seed, stream: "roots")
-        underside(&random)
+        if !site.isTerrace { underside(&random) }
     }
 
     private func shade(_ random: inout GardenRandom) -> Paint { Paint(random.pick(flora.leaf)).lit(random.range(0.82, 1.22)) }

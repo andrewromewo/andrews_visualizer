@@ -22,68 +22,72 @@ struct Mood {
     var night: Float = 0
 }
 
-/// The ten neighbourhoods. `look` comes from the album, so its songs share materials and colours.
+/// The shared neighbourhoods. `look` comes from the album, so its songs share materials and colours.
 /// `plan` and `props` come from the track and arrange the buildings and the smaller things.
 enum GardenKits {
-    static func build(_ genre: GardenGenre, _ s: inout Site, look: inout GardenRandom, plan: inout GardenRandom, props: inout GardenRandom) {
-        switch genre {
-        case .jazz: jazz(&s, &look, &plan, &props)
-        case .electronic: electronic(&s, &look, &plan, &props)
-        case .rock: rock(&s, &look, &plan, &props)
-        case .classical: classical(&s, &look, &plan, &props)
-        case .hiphop: hiphop(&s, &look, &plan, &props)
-        case .indie: indie(&s, &look, &plan, &props)
-        case .ambient: ambient(&s, &look, &plan, &props)
-        case .metal: metal(&s, &look, &plan, &props)
-        case .reggae: reggae(&s, &look, &plan, &props)
-        case .country: country(&s, &look, &plan, &props)
+    static func build(_ place: GardenSetting, _ s: inout Site, look: inout GardenRandom, plan: inout GardenRandom, props: inout GardenRandom) {
+        switch place {
+        case .penthouse, .lounge, .villa: terrace(place, &s, &look, &plan, &props)
+        case .brownstone: brownstone(&s, &look, &plan, &props)
+        case .neon: neon(&s, &look, &plan, &props)
+        case .railway: railway(&s, &look, &plan, &props)
+        case .arcade: arcade(&s, &look, &plan, &props)
+        case .court: court(&s, &look, &plan, &props)
+        case .cafe: cafe(&s, &look, &plan, &props)
+        case .pond: pond(&s, &look, &plan, &props)
+        case .foundry: foundry(&s, &look, &plan, &props)
+        case .coast: coast(&s, &look, &plan, &props)
+        case .farm: farm(&s, &look, &plan, &props)
         }
     }
 
-    static func flora(_ genre: GardenGenre) -> Flora {
+    static func flora(_ place: GardenSetting) -> Flora {
         let ivy: [Vec3] = [[0.2, 0.42, 0.16], [0.28, 0.5, 0.2], [0.16, 0.35, 0.17]]
         let white = Paint(0.96, 0.93, 0.88), moss = Vec3(0.3, 0.44, 0.16)
-        switch genre {
-        case .jazz:
+        switch place {
+        case .brownstone, .penthouse, .lounge:
             return Flora(leaf: ivy, grass: [0.38, 0.53, 0.2], flowers: [Paint(0.96, 0.6, 0.25).album(0, 0.5), Paint(0.95, 0.42, 0.3).album(1, 0.5), white], moss: moss, vines: 1.15)
-        case .electronic:
+        case .neon:
             return Flora(leaf: [[0.1, 0.42, 0.36], [0.14, 0.5, 0.42], [0.16, 0.34, 0.4]], grass: [0.16, 0.52, 0.42],
                          flowers: [Paint(0.6, 0.95, 0.95).album(0, 0.7), Paint(0.95, 0.5, 0.95).album(1, 0.7), Paint(0.7, 0.8, 1).album(2, 0.7)],
                          moss: [0.12, 0.52, 0.4], vines: 0.85, meadow: 0.8, ferns: 0.35, glow: 1)
-        case .rock:
+        case .railway:
             return Flora(leaf: [[0.32, 0.44, 0.16], [0.4, 0.47, 0.18], [0.24, 0.36, 0.14]], grass: [0.6, 0.56, 0.25],
                          flowers: [Paint(0.9, 0.75, 0.25).album(0, 0.4), white, Paint(0.75, 0.35, 0.5).album(1, 0.5)], moss: [0.4, 0.44, 0.16], vines: 1.2, meadow: 1.6, clusters: 0.1)
-        case .classical:
+        case .arcade:
             return Flora(leaf: [[0.25, 0.42, 0.2], [0.32, 0.5, 0.25], [0.2, 0.36, 0.2]], grass: [0.36, 0.52, 0.24],
                          flowers: [Paint(0.68, 0.52, 0.9).album(2, 0.35), Paint(0.95, 0.55, 0.65).album(0, 0.4), white], moss: moss, vines: 1.1, meadow: 0.8, clusters: 0.85)
-        case .hiphop:
+        case .court:
             return Flora(leaf: ivy, grass: [0.42, 0.55, 0.2], flowers: [Paint(0.98, 0.8, 0.2).album(1, 0.45), Paint(0.9, 0.4, 0.6).album(0, 0.6), white], moss: moss, vines: 0.8, meadow: 1.15)
-        case .indie:
+        case .cafe:
             return Flora(leaf: [[0.3, 0.52, 0.22], [0.38, 0.58, 0.26], [0.22, 0.42, 0.2]], grass: [0.45, 0.6, 0.25],
                          flowers: [Paint(0.95, 0.5, 0.55).album(0, 0.5), Paint(0.98, 0.82, 0.35).album(1, 0.4), Paint(0.55, 0.6, 0.95).album(2, 0.5), white], moss: moss, vines: 0.8, meadow: 1.5, clusters: 0.45)
-        case .ambient:
+        case .pond:
             return Flora(leaf: [[0.2, 0.42, 0.28], [0.28, 0.5, 0.32], [0.16, 0.34, 0.26]], grass: [0.32, 0.5, 0.3],
                          flowers: [white, Paint(0.85, 0.75, 0.95).album(2, 0.4)], moss: [0.27, 0.47, 0.22], vines: 0.75, meadow: 0.7, ferns: 1, clusters: 0.12)
-        case .metal:
+        case .foundry:
             return Flora(leaf: [[0.15, 0.24, 0.16], [0.2, 0.28, 0.17], [0.24, 0.16, 0.18]], grass: [0.3, 0.32, 0.2],
                          flowers: [Paint(0.75, 0.05, 0.12), Paint(0.6, 0.03, 0.1), Paint(0.85, 0.15, 0.15).album(0, 0.3)], moss: [0.24, 0.3, 0.14], vines: 1.1, meadow: 0.9, ferns: 0.25, clusters: 0.4)
-        case .reggae:
+        case .coast, .villa:
             return Flora(leaf: [[0.2, 0.5, 0.2], [0.3, 0.58, 0.22], [0.14, 0.42, 0.22]], grass: [0.45, 0.6, 0.24],
                          flowers: [Paint(0.92, 0.2, 0.55).album(0, 0.35), Paint(0.98, 0.5, 0.2).album(1, 0.35), Paint(0.8, 0.25, 0.75)], moss: moss, vines: 0.85, meadow: 0.75, ferns: 0.3, clusters: 1)
-        case .country:
+        case .farm:
             return Flora(leaf: [[0.34, 0.47, 0.18], [0.42, 0.52, 0.2], [0.27, 0.4, 0.16]], grass: [0.68, 0.62, 0.28],
                          flowers: [Paint(0.98, 0.76, 0.12), white, Paint(0.9, 0.45, 0.25).album(0, 0.4)], moss: [0.4, 0.46, 0.18], vines: 0.6, meadow: 2, sunflowers: true, clusters: 0.15)
         }
     }
 
-    static func mood(_ genre: GardenGenre) -> Mood {
-        switch genre {
-        case .electronic: return Mood(skyTop: [0.1, 0.1, 0.26], skyLow: [0.4, 0.26, 0.5], sun: [0.68, 0.7, 1], night: 0.85)
-        case .metal: return Mood(skyTop: [0.25, 0.22, 0.27], skyLow: [0.62, 0.38, 0.32], sun: [1, 0.72, 0.55], night: 0.35)
-        case .ambient: return Mood(skyTop: [0.5, 0.65, 0.72], skyLow: [0.86, 0.88, 0.84], sun: [0.96, 0.94, 0.86])
-        case .reggae: return Mood(skyTop: [0.3, 0.64, 0.82], skyLow: [0.99, 0.85, 0.65])
-        case .rock: return Mood(skyTop: [0.5, 0.57, 0.66], skyLow: [0.95, 0.76, 0.58])
-        case .country: return Mood(skyTop: [0.45, 0.66, 0.85], skyLow: [1, 0.85, 0.6])
+    static func mood(_ place: GardenSetting) -> Mood {
+        switch place {
+        case .penthouse: return Mood(skyTop: [0.075, 0.10, 0.28], skyLow: [0.77, 0.45, 0.52], sun: [1, 0.78, 0.76], night: 0.76)
+        case .lounge: return Mood(skyTop: [0.28, 0.35, 0.61], skyLow: [1, 0.6, 0.39], night: 0.46)
+        case .villa: return Mood(skyTop: [0.19, 0.59, 0.82], skyLow: [1, 0.9, 0.75])
+        case .neon: return Mood(skyTop: [0.1, 0.1, 0.26], skyLow: [0.4, 0.26, 0.5], sun: [0.68, 0.7, 1], night: 0.85)
+        case .foundry: return Mood(skyTop: [0.25, 0.22, 0.27], skyLow: [0.62, 0.38, 0.32], sun: [1, 0.72, 0.55], night: 0.35)
+        case .pond: return Mood(skyTop: [0.5, 0.65, 0.72], skyLow: [0.86, 0.88, 0.84], sun: [0.96, 0.94, 0.86])
+        case .coast: return Mood(skyTop: [0.3, 0.64, 0.82], skyLow: [0.99, 0.85, 0.65])
+        case .railway: return Mood(skyTop: [0.5, 0.57, 0.66], skyLow: [0.95, 0.76, 0.58])
+        case .farm: return Mood(skyTop: [0.45, 0.66, 0.85], skyLow: [1, 0.85, 0.6])
         default: return Mood()
         }
     }
@@ -126,7 +130,7 @@ enum GardenKits {
 
     // MARK: Neighbourhoods
 
-    private static func jazz(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func brownstone(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let bricks = [Paint(0.6, 0.29, 0.21), Paint(0.5, 0.27, 0.22), Paint(0.68, 0.43, 0.29), Paint(0.45, 0.23, 0.2)]
         let first = look.pick(bricks), second = look.pick(bricks).lit(0.88).album(0, 0.12), trim = look.pick([Site.pale, Paint(0.58, 0.52, 0.45)])
         s.ground(plan.chance(0.55) ? .corner : .street, walk: (.paving, paving), road: (.asphalt, asphalt), soil: dirt, random: &plan)
@@ -152,7 +156,7 @@ enum GardenKits {
         if props.chance(0.6) { s.truck(props.range(-3.5, 0), 2.75, y: -0.12, turn: 0, pickup: false, Paint(0.5, 0.45, 0.4).album(1, 0.55)) }
     }
 
-    private static func electronic(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func neon(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let slab = look.pick([Paint(0.42, 0.43, 0.48), Paint(0.36, 0.36, 0.42), Paint(0.48, 0.45, 0.48)])
         s.ground(plan.chance(0.5) ? .street : .corner, walk: (.concrete, slab.lit(0.95)), road: (.asphalt, Paint(0.18, 0.18, 0.23)), soil: dirt, random: &plan)
         s.roadMarkings(Paint(0.6, 0.7, 0.75).album(2, 0.7))
@@ -196,7 +200,7 @@ enum GardenKits {
         s.trees += [([-3, 0, 5.6], .broad, 0.9, true), ([core.middle.x + 1, mid, a.z1 - 0.5], .broad, 0.5, false)]
     }
 
-    private static func rock(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func railway(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let wall = look.pick([Paint(0.5, 0.31, 0.25), Paint(0.45, 0.35, 0.3), Paint(0.56, 0.4, 0.3)]), sheet = look.pick([Paint(0.45, 0.42, 0.4), Site.rust])
         s.ground(.street, walk: (.concrete, Paint(0.55, 0.52, 0.47)), road: (.soil, Paint(0.42, 0.38, 0.34)), soil: dirt, random: &plan)
         s.rails(z: 3.5)
@@ -227,7 +231,7 @@ enum GardenKits {
         s.trees += [([props.range(1, 2.6), 0, 5.6], .broad, 1.1, true), ([hall.x0 + 4.6, 0, 1], .broad, 0.8, false)]
     }
 
-    private static func classical(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func arcade(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let stone = look.pick([Paint(0.78, 0.72, 0.6), Paint(0.72, 0.69, 0.64), Paint(0.8, 0.68, 0.55)]), roof = look.pick([Paint(0.6, 0.36, 0.27), Paint(0.36, 0.42, 0.46)])
         s.ground(.square, walk: (.paving, stone.lit(0.9)), road: (.paving, stone), soil: dirt, random: &plan)
         let left = plan.chance(0.5), hallWidth = plan.range(6.2, 7.6)
@@ -256,7 +260,7 @@ enum GardenKits {
         s.trees += [([-3.4, 0.34, 0.2], .broad, 0.95, true), ([3, 0.34, 4.4], .broad, 0.75, false)]
     }
 
-    private static func hiphop(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func court(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let wall = look.pick([Paint(0.62, 0.42, 0.32), Paint(0.52, 0.48, 0.44), Paint(0.48, 0.3, 0.27)])
         s.ground(.square, walk: (.paving, paving), road: (.asphalt, asphalt), soil: dirt, random: &plan)
         let (a, b) = pair(s, &plan, big: 0.52...0.6, gap: 0.8...1.4, front: -1.4)
@@ -307,7 +311,7 @@ enum GardenKits {
         s.wire([a.middle.x, top - 0.4, a.z1], [5.5, 2.4, 0.2], sag: 0.5)
     }
 
-    private static func indie(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func cafe(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let plaster = Paint(0.86, 0.8, 0.7), roof = look.pick([Paint(0.62, 0.36, 0.28), Paint(0.35, 0.4, 0.46), Paint(0.5, 0.42, 0.34)]), first = look.int(0...2)
         s.ground(plan.chance(0.6) ? .street : .corner, walk: (.paving, Paint(0.7, 0.62, 0.53)), road: (.paving, Paint(0.46, 0.44, 0.44)), soil: dirt, random: &plan)
         let count = s.layout == .corner ? 2 : 3
@@ -344,7 +348,7 @@ enum GardenKits {
         if props.chance(0.5) { s.truck(props.range(-2, 1), 2.75, y: -0.12, turn: .pi, pickup: false, Paint(0.7, 0.66, 0.55).album(first, 0.5)) }
     }
 
-    private static func ambient(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func pond(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let raw = look.pick([Paint(0.62, 0.62, 0.59), Paint(0.56, 0.57, 0.58), Paint(0.66, 0.62, 0.56)])
         s.ground(.square, walk: (.concrete, raw.lit(0.9)), road: (.concrete, raw), soil: Paint(0.33, 0.36, 0.27), random: &plan)
         let left = plan.chance(0.5), d: Float = left ? 1 : -1
@@ -386,7 +390,7 @@ enum GardenKits {
         s.trees += [([d * 1, 0, -2.6], .broad, 1.15, true), ([d * 5.6, 0, 3], .broad, 0.8, false)]
     }
 
-    private static func metal(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func foundry(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let wall = look.pick([Paint(0.33, 0.29, 0.29), Paint(0.38, 0.27, 0.24), Paint(0.3, 0.31, 0.34)]), steel = look.pick([Site.rust, Paint(0.38, 0.22, 0.16), Paint(0.33, 0.33, 0.36)])
         s.ground(plan.chance(0.5) ? .street : .square, walk: (.concrete, Paint(0.4, 0.38, 0.37)), road: (.soil, Paint(0.27, 0.24, 0.23)), soil: dirt, random: &plan)
         let left = plan.chance(0.5), d: Float = left ? 1 : -1
@@ -439,7 +443,7 @@ enum GardenKits {
         s.trees += [([d * -0.6, 0, -1.6], .broad, 1, true), ([d * -5.4, 0, 0.6], .broad, 0.75, false)]
     }
 
-    private static func reggae(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func coast(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let first = look.int(0...2), base = [Paint(0.95, 0.75, 0.35), Paint(0.4, 0.75, 0.68), Paint(0.92, 0.5, 0.42), Paint(0.55, 0.7, 0.88)], turn = look.int(0...3)
         s.ground(.coast, walk: (.paving, Paint(0.76, 0.7, 0.58)), road: (.paving, paving), soil: Paint(0.87, 0.77, 0.56), random: &plan)
         var x: Float = -6
@@ -479,7 +483,7 @@ enum GardenKits {
         s.trees += [([-5.3, 0, 2.6], .palm, 1.05, true), ([props.range(0.8, 1.5), 0, 3.2], .palm, 0.9, false), ([5.4, 0, 2.9], .palm, 1.1, true), ([5.6, 0, -5.8], .palm, 1.3, false), ([-3.4, 0, 0.9], .palm, 0.7, false)]
     }
 
-    private static func country(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
+    private static func farm(_ s: inout Site, _ look: inout GardenRandom, _ plan: inout GardenRandom, _ props: inout GardenRandom) {
         let red = look.pick([Paint(0.6, 0.2, 0.15), Paint(0.5, 0.25, 0.18), Paint(0.55, 0.48, 0.4)]), trim = Paint(0.9, 0.87, 0.8), roof = look.pick([Paint(0.4, 0.38, 0.38), Site.rust])
         s.ground(.street, walk: (.soil, Paint(0.52, 0.48, 0.27)), road: (.soil, Paint(0.62, 0.49, 0.34)), soil: Paint(0.52, 0.48, 0.27), field: true, random: &plan)
         let left = plan.chance(0.5), d: Float = left ? 1 : -1, w = plan.range(5, 5.8)

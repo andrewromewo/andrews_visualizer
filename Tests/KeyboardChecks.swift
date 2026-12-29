@@ -104,8 +104,9 @@ enum KeyboardChecks {
 
         press("a", 0, false)
         require(renderer.directing, "A should do nothing in the garden")
-        press("r", 15, false)
-        require(renderer.garden.motion.gustAge < 1, "R should send a gust")
+        let gustAge = renderer.garden.motion.gustAge
+        press("r", 15, true)
+        require(renderer.garden.motion.gustAge >= gustAge, "R should do nothing in the garden")
         require(renderer.ripples && saved() == before, "The garden should not touch the saved settings")
         press("i", 34, false)
         controls.log = []
@@ -114,14 +115,34 @@ enum KeyboardChecks {
         press(String(UnicodeScalar(NSLeftArrowFunctionKey)!), 123, true)
         require(controls.log == ["play", "next", "previous"], "Playback keys should work once each in the garden, got \(controls.log)")
 
-        require(titles(scenes).contains("Gust of Wind") && titles(scenes).contains("Leave the Garden"), "The Scene menu should describe the garden")
-        require(titles(help).contains("R    Gust of Wind") && titles(help).contains("G    Leave the Garden"), "Help should describe the garden, got \(titles(help))")
-        require(scenes.items.allSatisfy { $0.title.hasPrefix("Director") ? !$0.isEnabled : true }, "Director should be disabled in the garden")
+        require(titles(scenes).contains("Leave the Garden") && scenes.item(withTitle: "Garden Setting") == nil)
+        require(titles(help).contains("G    Leave the Garden"))
+        for (key, action) in [("A", "Director Mode"), ("R", "Pointer Ripples")] {
+            let paused = action + " (paused in the garden)"
+            require(scenes.item(withTitle: paused)?.isEnabled == false)
+            require(help.item(withTitle: key + "    " + paused)?.isEnabled == false)
+        }
 
         // A real drag and scroll carry their distances in the underlying event.
         let yaw = renderer.garden.camera.yaw
         let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: .zero, mouseButton: .left)!
         drag.setIntegerValueField(.mouseEventDeltaX, value: 40)
+        let window = delegate.window!
+        func mouseDown(_ y: CGFloat) {
+            view.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 300, y: y), modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        mouseDown(window.frame.height - 5)
+        view.mouseDragged(with: NSEvent(cgEvent: drag)!)
+        require(renderer.garden.camera.yaw == yaw, "Dragging the title bar should not turn the garden")
+        mouseDown(200)
+        let origin = window.frame.origin
+        window.setFrameOrigin(CGPoint(x: origin.x + 20, y: origin.y - 20))
+        view.mouseDragged(with: NSEvent(cgEvent: drag)!)
+        view.mouseDragged(with: NSEvent(cgEvent: drag)!)
+        require(renderer.garden.camera.yaw == yaw, "Moving the window should not turn the garden")
+        window.setFrameOrigin(origin)
+        mouseDown(200)
         view.mouseDragged(with: NSEvent(cgEvent: drag)!)
         require(renderer.garden.camera.yaw != yaw, "Dragging should turn the garden")
         view.scrollWheel(with: NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 60, wheel2: 0, wheel3: 0)!)!)
@@ -153,6 +174,7 @@ enum KeyboardChecks {
         delegate.receive(Track(title: "Two", artist: "A", album: "B", id: "2"), artwork: nil)
         require(delegate.growthText == "Garden growing", "Unknown timing should not show a percentage")
         press("r", 15, false)
+        require(!renderer.ripples, "R should toggle ripples again outside the garden")
     }
 
     private static func send(_ key: String, _ code: UInt16, _ type: NSEvent.EventType, repeating: Bool = false, to window: NSWindow) {

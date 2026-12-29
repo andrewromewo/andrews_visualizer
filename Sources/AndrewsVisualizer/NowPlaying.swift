@@ -8,6 +8,7 @@ struct Track: Equatable {
     var genre = ""
     /// The player's own identifier, if it has one.
     var id = ""
+    var bpm: Int?
 
     /// True when only details differ, such as a corrected title or a genre that arrived late.
     func isSameSong(as other: Track) -> Bool {
@@ -26,6 +27,7 @@ struct Track: Equatable {
         if t.albumArtist.isEmpty { t.albumArtist = earlier.albumArtist }
         if t.genre.isEmpty { t.genre = earlier.genre }
         if t.id.isEmpty { t.id = earlier.id }
+        if t.bpm == nil { t.bpm = earlier.bpm }
         return t
     }
 }
@@ -132,7 +134,11 @@ final class NowPlaying: PlaybackControls {
                 try
                     set p to player position
                 end try
-                return s & d & n & d & a & d & b & d & c & d & g & d & i & d & p & d & l
+                set tempoValue to ""
+                try
+                    set tempoValue to bpm of t
+                end try
+                return s & d & n & d & a & d & b & d & c & d & g & d & i & d & p & d & l & d & tempoValue
             end tell
             """)
             let reading = Reading(output: result.output, error: result.error, at: CACurrentMediaTime())
@@ -171,9 +177,10 @@ final class NowPlaying: PlaybackControls {
             case "stopped": state = .stopped
             default: state = error.contains("-1743") ? .noAccess : .stopped
             }
-            guard parts.count == 9 else { return }
-            let found = Track(title: parts[1], artist: parts[2], album: parts[3], albumArtist: parts[4], genre: parts[5], id: parts[6])
+            guard parts.count == 9 || parts.count == 10 else { return }
+            var found = Track(title: parts[1], artist: parts[2], album: parts[3], albumArtist: parts[4], genre: parts[5], id: parts[6])
             guard !found.title.isEmpty || !found.id.isEmpty else { return }   // between songs
+            if parts.count == 10, let bpm = Int(parts[9]), bpm > 0 { found.bpm = bpm }
             track = found
             // Some regions write a decimal comma.
             func number(_ text: String) -> Double? { Double(text.replacingOccurrences(of: ",", with: ".")) }

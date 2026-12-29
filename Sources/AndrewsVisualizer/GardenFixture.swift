@@ -15,9 +15,9 @@ enum GardenFixture {
             + [("Same album", song("Jazz", title: "Another"), 0.8), ("No details", Track(title: "Untitled"), nil)]
 
     /// Puts the garden into an exact, still state. `progress` nil means the player gave no timing.
-    static func pose(_ renderer: Renderer, _ track: Track, progress: Double?, yaw: Double = 0.62) {
+    static func pose(_ renderer: Renderer, _ track: Track, progress: Double?, yaw: Double = 0.62, selection: GardenSetting? = nil) {
         let now = CACurrentMediaTime()
-        renderer.garden.setSong(track, at: now)
+        renderer.garden.setSong(track, at: now, selection: selection)
         if let progress {
             renderer.garden.observe(PlaybackTiming(position: progress * duration, duration: duration, observedAt: now), of: track)
         }
@@ -29,8 +29,9 @@ enum GardenFixture {
     static func save(_ renderer: Renderer, to folder: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var log = ""
-        for (name, song, progress) in pictures {
-            pose(renderer, song, progress: progress)
+        let settings = GardenSetting.allCases.map { ($0.rawValue, song("R&B"), Optional(0.8)) }
+        for (name, song, progress) in pictures + settings {
+            pose(renderer, song, progress: progress, selection: GardenSetting(rawValue: name))
             for (label, size) in [("", CGSize(width: 1120, height: 700)), (" @2x", CGSize(width: 2880, height: 1800))] {
                 guard let (image, seconds) = renderer.snapshot(size: size) else { continue }
                 let line = String(format: "%@%@ gpu %.2f ms", name, label, seconds * 1000)
@@ -57,6 +58,7 @@ enum GardenFixture {
         guard let i = args.firstIndex(of: "--garden-demo") else { return false }
         let track = song(i + 1 < args.count ? args[i + 1] : "Jazz", title: "Demo")
         app.receive(track, artwork: nil)
+        app.renderer.garden.setSong(track, selection: GardenSetting(rawValue: track.genre))   // no cover is coming
         app.enterGarden()
         app.demoPlaying = true
         func restart() { app.renderer.garden.observe(PlaybackTiming(position: 0, duration: 60, observedAt: CACurrentMediaTime()), of: track) }

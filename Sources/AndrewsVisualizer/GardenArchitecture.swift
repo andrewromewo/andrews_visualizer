@@ -45,7 +45,13 @@ struct Site {
 
     var mesh: MeshBuilder
     var layout = Layout.street
+    var isTerrace = false
     private(set) var tiles: [Tile?] = []
+    mutating func terraceFloor() {
+        isTerrace = true
+        layout = .square
+        tiles = Array(repeating: .walk, count: 4 * Self.half * Self.half)
+    }
     var walls: [WallFace] = []
     var solids: [(plot: Plot, top: Float)] = []
     var beds: [(plot: Plot, y: Float, rich: Bool)] = []

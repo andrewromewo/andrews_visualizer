@@ -59,9 +59,12 @@ Press `G` to visit a miniature city that grows into a garden over the course of 
 
 ![Garden Mode: ivy, flowers and trees covering a brick corner building on a floating street](docs/garden.jpg)
 
-- **The song decides the world.** Its genre picks one of ten neighbourhoods, from jazz brownstones to a country barn. Its album sets the materials and its artwork the colours. The same song always brings back the same place, and songs without a known genre get a city street.
+- **Each track gets a place.** Genre suggests several settings. Dark covers favour evening skylines, bright ones favour sunny terraces, and Music’s tempo tag helps when available. Tracks on the same album can visit different places. The same track with the same details gets the same result. A new song waits up to three seconds for its cover, then keeps its place even if the cover comes later.
+- The basketball court has a 3% chance of appearing for a track, regardless of genre.
 - **The position decides the growth.** Streets are bare at the start and overgrown by the end. Join halfway and it is half grown. Seeking and pausing work as you would expect. If Music gives no position, the garden grows slowly by itself.
 - **The sound moves it.** Bass sways the branches, treble lights the pollen, and beats shake petals loose.
+
+[Skyline Penthouse](docs/penthouse.jpg) · [Rooftop Lounge](docs/lounge.jpg) · [Poolside Villa](docs/villa.jpg)
 
 Director and ripples wait while you are in the garden, and pick up where they were when you leave.
 
@@ -70,7 +73,6 @@ Director and ripples wait while you are in the garden, and pick up where they we
 | `G` | Return to your scene |
 | Drag | Look around |
 | Scroll | Zoom |
-| `R` | Send a gust of wind |
 | `I` | Show song info and how much has grown |
 
 A scene number or `Tab` also leaves the garden. The other keys work as usual.
@@ -118,11 +120,12 @@ open "build/Andrew's Visualizer.app" --args --snapshots /path/to/folder
 
 Add `--no-artwork` to use the built-in colours instead of the album cover, as in the pictures above.
 
-To look at the garden without playing anything, save pictures of made-up songs, or open one that grows in a minute (add a genre to choose the place):
+To look at the garden without playing anything, save pictures of made-up songs, or open one that grows in a minute (pass a genre or the exact setting name):
 
 ```bash
 open "build/Andrew's Visualizer.app" --args --garden-snapshots /path/to/folder
 open "build/Andrew's Visualizer.app" --args --garden-demo Jazz
+open "build/Andrew's Visualizer.app" --args --garden-demo "Skyline Penthouse"
 ```
 
 ## What's next

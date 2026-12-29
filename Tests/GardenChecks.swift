@@ -11,6 +11,7 @@ enum GardenChecks {
         checkLight()
         checkMotionAndCamera()
         try checkSongChanges()
+        try checkCovers()
         try checkFailures()
         try checkPictures()
         if let folder = ProcessInfo.processInfo.environment["GARDEN_SHOTS"] {
@@ -79,17 +80,40 @@ enum GardenChecks {
         require(GardenIdentity(plain) == GardenIdentity(plain) && GardenIdentity(plain).genre == GardenIdentity(sibling).genre)
 
         let labels: [(String, GardenGenre?)] = [
-            ("Jazz", .jazz), ("HIP-HOP/RAP", .hiphop), ("Hip Hop", .hiphop), ("R&B/Soul", .hiphop), ("Electronica", .electronic), ("Drum & Bass", .electronic),
+            ("Jazz", .jazz), ("HIP-HOP/RAP", .hiphop), ("Hip Hop", .hiphop), ("R&B/Soul", .rnb), ("Neo Soul", .soul), ("Funk", .funk), ("Electronica", .electronic), ("Drum & Bass", .electronic),
             ("Dubstep", .electronic), ("Dub", .reggae), ("Indie Rock", .indie), ("Alternative", .indie), ("Singer/Songwriter", .indie), ("Hard Rock", .rock),
             ("Rock & Roll", .rock), ("Heavy Metal", .metal), ("Classical Crossover", .classical), ("New Age", .ambient), ("Ska", .reggae), ("Bluegrass", .country),
             ("Jazz/Rock", .jazz), ("Rock/Jazz", .rock), ("Pop, Country", .country), ("Pop", nil), ("", nil), ("Wrap", nil), ("🎷", nil),
         ]
         for (label, genre) in labels { require(GardenGenre(label: label) == genre, "\(label) gave \(String(describing: GardenGenre(label: label)))") }
+        let courts = (0..<4096).filter { GardenSetting.pick(for: .jazz, seed: UInt64($0), bpm: nil, cover: nil) == .court }
+        require((80...170).contains(courts.count), "Expected about 3% courts, got \(courts.count) of 4096")
+        for genre in GardenGenre.allCases {
+            require(courts.allSatisfy { GardenSetting.pick(for: genre, seed: UInt64($0), bpm: 140, cover: .zero) == .court })
+            let places = (0..<128).map { GardenSetting.pick(for: genre, seed: UInt64($0), bpm: nil, cover: nil) }
+            require(Set(places).subtracting([.court]).count >= 3)
+        }
+        for label in ["R&B/Soul", "Hip-Hop/Rap", "Jazz", "Funk", "Neo Soul"] {
+            let choices = (1...100).map { i -> GardenSetting in
+                let track = GardenFixture.song(label, title: "Song \(i)")
+                let id = GardenIdentity(track)
+                require(id == GardenIdentity(track))
+                return id.setting
+            }
+            require(Set(choices).count >= 4 && choices.contains(.penthouse))
+        }
+        func count(_ place: GardenSetting, _ brightness: Float, _ bpm: Int) -> Int {
+            (0..<512).filter { GardenSetting.pick(for: .rnb, seed: UInt64($0), bpm: bpm,
+                                                 cover: .init(repeating: brightness)) == place }.count
+        }
+        require(count(.penthouse, 0.1, 95) > count(.penthouse, 0.9, 95))
+        require(count(.lounge, 0.5, 135) > count(.lounge, 0.5, 70))
         print("Garden identity and genres passed")
     }
 
     private static func checkPlayerReplies() {
         func read(_ parts: [String], error: String = "") -> NowPlaying.Reading { .init(output: parts.joined(separator: "\u{1F}"), error: error, at: 7) }
+        require(read(["playing","T","A","B","AA","Jazz","ID","12","200","82"]).track?.bpm == 82)
         let full = read(["playing", "T", "A", "B", "AA", "Jazz", "ID", "12,5", "200.0"])
         require(full.state == .playing && full.track == Track(title: "T", artist: "A", album: "B", albumArtist: "AA", genre: "Jazz", id: "ID"))
         require(full.timing == PlaybackTiming(position: 12.5, duration: 200, observedAt: 7), "A decimal comma should be understood")
@@ -115,14 +139,14 @@ enum GardenChecks {
     private static func bytes<T>(_ values: [T]) -> Data { values.withUnsafeBytes { Data($0) } }
 
     private static func checkWorlds() {
-        for genre in GardenGenre.allCases {
+        for place in GardenSetting.allCases {
             for title in ["One", "Two", "Three", "Four"] {
-                let world = GardenWorld(GardenIdentity(GardenFixture.song(genre.rawValue, title: title)))
-                require(world.identity.genre == genre, "\(genre) should be its own neighbourhood")
+                let world = GardenWorld(GardenIdentity(GardenFixture.song("Jazz", title: title), selection: place))
+                require(world.identity.setting == place, "\(place) should be its own neighbourhood")
                 require(world.indices.allSatisfy { Int($0) < world.vertices.count })
                 require(world.vertices.allSatisfy { v in (0..<4).allSatisfy { v.place[$0].isFinite && v.facing[$0].isFinite } && abs(v.place.x) < 9 && abs(v.place.z) < 9 },
-                        "Bad geometry in \(genre) \(title)")
-                require(world.plants.count > 2000 && world.plants.count < 40000, "\(genre) \(title) has \(world.plants.count) plant parts")
+                        "Bad geometry in \(place) \(title)")
+                require(world.plants.count > 2000 && world.plants.count < 40000, "\(place) \(title) has \(world.plants.count) plant parts")
                 for p in world.plants {
                     require((0..<4).allSatisfy { p.start[$0].isFinite && p.end[$0].isFinite && p.root[$0].isFinite && p.form[$0].isFinite })
                     require(p.start.w + p.end.w <= 1.001 && p.root.w + p.form.w <= 1.001, "Every plant should be fully grown by the end")
@@ -132,7 +156,7 @@ enum GardenChecks {
                     require(zip(births, births.dropFirst()).allSatisfy { $0 <= $1 }, "Plants should be in order of birth")
                 }
                 let early = world.plants.filter { $0.firstSeen <= 0 }.count
-                require(early > 0 && early < world.plants.count / 5, "\(genre) should start nearly bare, with a few seedlings")
+                require(early > 0 && early < world.plants.count / 5, "\(place) should start nearly bare, with a few seedlings")
             }
         }
         let identity = GardenIdentity(GardenFixture.song("Jazz")), a = GardenWorld(identity), b = GardenWorld(identity)
@@ -145,9 +169,9 @@ enum GardenChecks {
     private static func checkLight() {
         for color: SIMD3<Float> in [.zero, .one, [0.5, 0.5, 0.5], [0, 1, 0], [0.02, 0, 0]] {
             let palette = Palette(ground: .zero, accents: [color, color, color])
-            for genre in GardenGenre.allCases {
+            for place in GardenSetting.allCases {
                 for step in 0...10 {
-                    let light = GardenLight(mood: GardenKits.mood(genre), palette: palette, progress: Float(step) / 10)
+                    let light = GardenLight(mood: GardenKits.mood(place), palette: palette, progress: Float(step) / 10)
                     for c in light.accents + [light.skyTop, light.skyLow, light.ambient, light.sunColor] {
                         require(c.min() >= 0 && c.max() <= 1.4 && c.max() > 0.1, "Unreadable colour \(c) for \(color)")
                     }
@@ -284,6 +308,61 @@ enum GardenChecks {
         run(1.5)
         require(garden.weight == 0 && garden.worldCount == 0, "Leaving should release the worlds")
         print("Garden song changes passed")
+    }
+
+    private static func checkCovers() throws {
+        let dark = SIMD3<Float>(repeating: 0.1)
+        func place(_ song: Track, _ cover: SIMD3<Float>?) -> GardenIdentity { GardenIdentity(song, cover: cover) }
+        // Songs whose place depends on the cover, so a wrong choice shows.
+        let songs = Array((1...200).map { GardenFixture.song("R&B", title: "Cover \($0)") }.filter { place($0, nil) != place($0, dark) }.prefix(4))
+        let renderer = try Renderer(samples: SampleBuffer()), garden = renderer.garden
+        func run(_ seconds: Double) {
+            for _ in 0..<Int(seconds * 60) { garden.finishWork(); renderer.advance(by: 1.0 / 60) }
+        }
+
+        garden.setSong(songs[0], coverPending: true)
+        garden.open()
+        run(1)
+        require(garden.shown == nil && garden.weight == 0, "Nothing should show before the place is chosen")
+        garden.setSong(songs[0], cover: dark)
+        run(1)
+        require(garden.shown?.identity == place(songs[0], dark), "A cover that comes in time should help choose")
+
+        garden.setSong(songs[1], coverPending: true)
+        run(2)
+        require(garden.shown?.identity == place(songs[0], dark) && garden.mistiness == 1, "The mist should hold while the next song waits")
+        garden.setSong(songs[1], cover: dark)
+        run(3)
+        require(garden.shown?.identity == place(songs[1], dark) && garden.mistiness == 0)
+
+        garden.setSong(songs[2], coverPending: true)
+        run(6)
+        require(garden.shown?.identity == place(songs[2], nil) && garden.mistiness == 0, "Without a cover the wait should end")
+        garden.setSong(songs[2], cover: dark)
+        run(2)
+        garden.close()
+        run(2)
+        garden.open()
+        run(2)
+        require(garden.shown?.identity == place(songs[2], nil) && garden.mistiness == 0, "A late cover should not move the song")
+
+        // Skip to a waiting song and back while the first is still being built.
+        garden.setSong(songs[3])
+        garden.setSong(songs[1], coverPending: true)
+        garden.setSong(songs[3])
+        run(4)
+        require(garden.shown?.identity == place(songs[3], nil) && garden.mistiness == 0, "Skipping back should not get stuck in the mist")
+
+        // With the garden closed nothing has been shown, so any cover still counts.
+        garden.close()
+        run(2)
+        garden.setSong(songs[0], coverPending: true)
+        run(10)
+        garden.setSong(songs[0], cover: dark)
+        garden.open()
+        run(2)
+        require(garden.shown?.identity == place(songs[0], dark), "A cover from before the garden opened should count")
+        print("Garden covers passed")
     }
 
     private static func checkFailures() throws {

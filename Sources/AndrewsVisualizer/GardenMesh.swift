@@ -5,7 +5,7 @@ typealias Vec3 = SIMD3<Float>
 /// Surface kinds. The numbers match `surface()` in GardenShaders.swift.
 enum GardenMaterial: Float {
     case plain, brick, concrete, asphalt, paving, earth, wood, metal, glass, neon
-    case stone, plaster, corrugated, water, roof, court, mural, lamp, soil
+    case stone, plaster, corrugated, water, roof, court, mural, lamp, soil, panorama
 }
 
 /// Layouts match the structs in GardenShaders.swift.

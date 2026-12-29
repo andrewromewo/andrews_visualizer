@@ -15,6 +15,7 @@ struct Uniforms {
     float4 gust;      // front, strength, treble, seconds
     float4 right;     // camera right, width in pixels
     float4 up;        // camera up, height in pixels
+    float4 style;     // surface wear, city skyline
     float4 moss;      // rgb, plant glow
     float4 accent[3];
     float4 burst[4];  // where a beat scattered petals, age in seconds (negative if unused)
@@ -163,7 +164,7 @@ Surface surface(BuiltOut in, constant Uniforms &u) {
     }
     case 7:     // metal, rusting
         c *= 1.0 + grain * 0.14;
-        c = mix(c, float3(0.42, 0.21, 0.11), 0.5 * smoothstep(0.56, 0.74, stain));
+        c = mix(c, float3(0.42, 0.21, 0.11), u.style.x * 0.5 * smoothstep(0.56, 0.74, stain));
         s.mossy = 0.35;
         break;
     case 8: {   // window: sky reflection by day, lamplight at dusk
@@ -193,11 +194,11 @@ Surface surface(BuiltOut in, constant Uniforms &u) {
     }
     case 11:    // plaster, flaking low down
         c *= 0.93 + 0.12 * stain + grain * 0.05;
-        if (noise(q * 2.4 + seed * 80.0) > 0.76) c = mix(c, float3(0.6, 0.46, 0.38), 0.55);
+        if (u.style.x > 0.5 && noise(q * 2.4 + seed * 80.0) > 0.76) c = mix(c, float3(0.6, 0.46, 0.38), 0.55);
         break;
     case 12:    // corrugated sheet
         c *= fmod(t.x, 4.0) < 2.0 ? 1.06 : 0.86;
-        c = mix(c, float3(0.44, 0.24, 0.13), 0.55 * smoothstep(0.55, 0.72, noise(float2(q.x * 2.0, q.y * 0.7) + seed * 30.0)));
+        c = mix(c, float3(0.44, 0.24, 0.13), u.style.x * 0.55 * smoothstep(0.55, 0.72, noise(float2(q.x * 2.0, q.y * 0.7) + seed * 30.0)));
         s.mossy = 0.6;
         break;
     case 13: {  // water
@@ -237,6 +238,18 @@ Surface surface(BuiltOut in, constant Uniforms &u) {
         c *= 1.0 + grain * 0.3;
         c *= 0.82 + 0.36 * noise(in.world.xz * 1.1);
         break;
+    case 19: {  // full-height glazing, tinted reflections and backlit curtains
+        float pane = floor(in.uv.x);
+        float lit = step(0.59, hash(float2(pane, seed * 911.0)));
+        float stripe = fract(in.uv.x);
+        float reflectSky = saturate(in.uv.y * 0.45 + stripe * 0.22);
+        c = mix(c, u.skyLow.rgb, 0.48 * reflectSky);
+        c = mix(c, float3(1.0,0.69,0.37) * (0.85 + grain * 0.05 + 0.08 * cos(t.x * 2.0)), lit);
+        s.glow = 0.22 + lit * (0.49 + 0.12 * u.wind.y);
+        if (stripe < 0.055) { c *= 0.23; s.glow = 0.0; }
+        s.mossy = 0.0;
+        break;
+    }
     default: c *= 1.0 + grain * 0.05; s.mossy = 0.4; break;
     }
     s.color = c;
@@ -255,7 +268,7 @@ fragment float4 builtFragment(BuiltOut in [[stage_in]], constant Uniforms &u [[b
     float low = in.world.y < 0.05 ? 0.0 : smoothstep(2.6, 0.0, in.world.y);
     float taste = s.mossy * (n.y > 0.97 ? 0.6 + 0.7 * (1.0 - ao) : n.y > 0.5 ? 0.45 : n.y < -0.5 || in.world.y < -0.35 ? 0.25 : 0.16 + 0.5 * low + 0.5 * (1.0 - ao));
     float spread = (0.36 + 0.5 * sqrt(smoothstep(0.05, 1.0, u.sun.w))) * (0.2 + 0.72 * taste) * step(0.05, u.sun.w) * step(0.01, s.mossy);
-    if (damp < spread) {
+    if (damp < spread * mix(0.32, 1.0, u.style.x)) {
         s.color = mix(s.color, u.moss.rgb * (0.72 + 0.4 * hash(w.xz * 16.0 + w.y * 7.0)), 0.84);
         // In a neon city, some of it shines.
         s.glow = max(s.glow, 0.7 * u.moss.w * smoothstep(0.52, 0.72, noise(m * 0.9 + 31.0)));
@@ -387,6 +400,18 @@ fragment float4 skyFragment(SkyOut in [[stage_in]], constant Uniforms &u [[buffe
     float2 cellAt = floor(in.pos.xy / (cell * 2.0));
     float star = step(0.9975, hash(cellAt)) * (0.5 + 0.5 * sin(u.gust.w * 1.3 + hash(cellAt + 4.0) * 40.0));
     c += star * 0.7 * u.sunColor.w * (1.0 - y) * (1.0 - body);
+    if (u.style.y > 0.5) {
+        for (int i = 0; i < 2; ++i) {
+            float column = (p.x - 0.5 * view.x / view.y) * (18.0 - 6.0*i);
+            float height = hash(float2(floor(column), 17.0 + i));
+            float roof = 0.61 + 0.14*i - 0.29*height;
+            if (y < roof || fract(column) < 0.06) continue;
+            float2 window = float2(column*5.0, (y-roof)*62.0);
+            float lamp = step(0.79, hash(floor(window))) * step(0.52,fract(window.x)) * step(0.5,fract(window.y));
+            float3 tower = mix(u.skyTop.rgb * 0.48, float3(1,0.71,0.44), lamp * 0.58);
+            c = mix(c, tower, (0.26 + 0.2*i) * (1.0 - smoothstep(0.65,1.1,y)));
+        }
+    }
     return float4(c, 1);
 }
 

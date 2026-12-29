@@ -31,14 +31,17 @@ func stableHash(_ text: String, from seed: UInt64 = 0xCBF2_9CE4_8422_2325) -> UI
 }
 
 enum GardenGenre: String, CaseIterable {
-    case jazz, electronic, rock, classical, hiphop, indie, ambient, metal, reggae, country
+    case jazz, electronic, rock, classical, hiphop, rnb, soul, funk, indie, ambient, metal, reggae, country, other
 
     private static let library: [(GardenGenre, String)] = [
         (.jazz, "jazz|blues|swing|bebop|bossa nova|big band|ragtime"),
         (.electronic, "electronic|electronica|electro|dance|house|techno|trance|edm|dubstep|drum and bass|synthpop|synthwave|idm|garage house|disco"),
         (.rock, "rock|hard rock|punk|grunge|rock and roll|post punk"),
         (.classical, "classical|baroque|opera|orchestral|chamber music|choral|classical crossover|original score|romantic era"),
-        (.hiphop, "hip hop|hiphop|rap|trap|rnb|rnb soul|soul|funk|grime"),
+        (.hiphop, "hip hop|hiphop|rap|trap|grime"),
+        (.rnb, "rnb|r and b|rhythm and blues|rhythm blues"),
+        (.soul, "soul|neo soul|neosoul|motown"),
+        (.funk, "funk|p funk"),
         (.indie, "indie|indie rock|indie pop|indie folk|alternative|alternative rock|folk|folk rock|singer songwriter|singer|shoegaze|dream pop"),
         (.ambient, "ambient|new age|drone|chillout|downtempo|meditation"),
         (.metal, "metal|heavy metal|death metal|black metal|metalcore|thrash|doom"),
@@ -53,7 +56,7 @@ enum GardenGenre: String, CaseIterable {
     /// within a part the longest match wins ("Indie Rock" is indie). Nil if unrecognized.
     init?(label: String) {
         var text = GardenIdentity.normalize(label)
-        for (from, to) in [("r&b", "rnb"), ("r & b", "rnb"), ("rock & roll", "rock and roll"), ("rock 'n' roll", "rock and roll"),
+        for (from, to) in [("rhythm & blues", "rnb"), ("r&b", "rnb"), ("r & b", "rnb"), ("rock & roll", "rock and roll"), ("rock 'n' roll", "rock and roll"),
                            ("drum & bass", "drum and bass"), ("singer/songwriter", "singer songwriter")] {
             text = text.replacingOccurrences(of: from, with: to)
         }
@@ -78,14 +81,17 @@ struct GardenIdentity: Equatable {
     let track: UInt64
     let genre: GardenGenre
 
-    init(_ song: Track) {
+    let setting: GardenSetting
+    let growth: GardenStyle
+
+    init(_ song: Track, cover: SIMD3<Float>? = nil, selection: GardenSetting? = nil) {
         let artist = Self.normalize(song.artist), record = Self.normalize(song.album)
         let owner = Self.normalize(song.albumArtist)
         album = stableHash([owner.isEmpty ? artist : owner, record].joined(separator: "\u{1F}"))
         track = stableHash([artist, Self.normalize(song.title), song.id].joined(separator: "\u{1F}"), from: album)
-        // Without a usable genre, the album picks one of the city neighbourhoods and keeps it.
-        var random = GardenRandom(album, stream: "neighbourhood")
-        genre = GardenGenre(label: song.genre) ?? random.pick([.jazz, .indie, .hiphop, .classical])
+        genre = GardenGenre(label: song.genre) ?? .other
+        setting = selection ?? GardenSetting.pick(for: genre, seed: track, bpm: song.bpm, cover: cover)
+        growth = GardenStyle.choose(seed: track, setting: setting)
     }
 
     static func normalize(_ text: String) -> String {

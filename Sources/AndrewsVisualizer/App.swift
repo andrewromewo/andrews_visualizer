@@ -9,6 +9,8 @@ final class VisualizerView: MTKView {
     var onScroll: ((CGFloat) -> Bool)?
     /// Keys to swallow quietly instead of beeping.
     var ignoresKey: ((String) -> Bool)?
+    /// Where the window was when a drag began in the picture. Nil if it began in the title bar.
+    private var dragOrigin: CGPoint?
 
     override var acceptsFirstResponder: Bool { true }
     /// An active window keeps Tab for moving between controls, so the menu never sees it.
@@ -29,14 +31,18 @@ final class VisualizerView: MTKView {
         onMouseMove?(CGPoint(x: (p.x - bounds.minX) / bounds.width, y: isFlipped ? 1 - y : y))
     }
     override func mouseDragged(with event: NSEvent) {
-        if onDrag?(event.deltaX, event.deltaY) != true { mouseMoved(with: event) }
+        // The picture reaches under the title bar, so it also hears about drags that move the window.
+        if window?.frame.origin != dragOrigin { dragOrigin = nil }
+        if dragOrigin == nil || onDrag?(event.deltaX, event.deltaY) != true { mouseMoved(with: event) }
     }
+    override func mouseUp(with event: NSEvent) { dragOrigin = nil }
     override func scrollWheel(with event: NSEvent) {
         // Mouse wheels report lines, trackpads report points.
         let amount = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.004 : 0.05)
         if onScroll?(amount) != true { super.scrollWheel(with: event) }
     }
     override func mouseDown(with event: NSEvent) {
+        dragOrigin = window.flatMap { $0.contentLayoutRect.contains(event.locationInWindow) ? $0.frame.origin : nil }
         if event.clickCount == 2 { window?.toggleFullScreen(nil) }
     }
 }
@@ -102,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.renderer.garden.scroll(amount)
             return true
         }
-        view.ignoresKey = { [weak self] key in key.lowercased() == "a" && self?.inGarden == true }
+        view.ignoresKey = { [weak self] key in self?.inGarden == true && ["a", "r"].contains(key.lowercased()) }
         let host = PassthroughHost(rootView: Overlay(model: model))
         host.frame = frame
         host.autoresizingMask = [.width, .height]
@@ -149,17 +155,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A new song, a correction to the current one, or its artwork arriving late.
     func receive(_ track: Track, artwork: CGImage?) {
         let sameSong = track.isSameSong(as: model.track)
-        if track != model.track {
+        let ignoresCovers = CommandLine.arguments.contains("--no-artwork")
+        if artwork != nil || !sameSong {
+            renderer.setArtwork(ignoresCovers ? nil : artwork)
+        }
+        if track != model.track || artwork != nil {
             model.track = track
-            renderer.garden.setSong(track)
+            renderer.garden.setSong(track, cover: renderer.coverMean, coverPending: !ignoresCovers && renderer.coverMean == nil)
         }
         if !sameSong {
             renderer.trackChanged()
             showTitle(for: 6)
         }
-        // A correction without a cover keeps the cover already there.
-        guard artwork != nil || !sameSong else { return }
-        renderer.setArtwork(CommandLine.arguments.contains("--no-artwork") ? nil : artwork)
     }
 
     private func showTitle(for seconds: Double) {
@@ -297,7 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         help.addItem(.sectionHeader(title: "In the Garden"))
         for tip in ["G opens the garden, and returns to your scene.", "Drag to look around. Scroll to zoom.",
-                    "R sends a gust of wind. I shows how much has grown.", "Director and ripples wait until you leave."] {
+                    "I shows how much has grown.", "Director and ripples wait until you leave."] {
             help.addItem(NSMenuItem(title: tip, action: nil, keyEquivalent: ""))
         }
         let holder = NSMenuItem()
@@ -316,8 +323,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             title(inGarden ? "Director Mode (paused in the garden)" : "Director Mode")
             return !inGarden
         case #selector(toggleRipples):
-            item.state = renderer.ripples && !inGarden ? .on : .off
-            title(inGarden ? "Gust of Wind" : "Pointer Ripples")
+            item.state = renderer.ripples ? .on : .off
+            title(inGarden ? "Pointer Ripples (paused in the garden)" : "Pointer Ripples")
+            return !inGarden
         case #selector(songInfo): title(inGarden ? "Show Song and Garden Info" : "Show Song Info")
         case #selector(toggleGarden):
             item.state = inGarden ? .on : .off
@@ -339,12 +347,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         status(renderer.directing ? "Director on" : "Director off")
         UserDefaults.standard.set(renderer.directing, forKey: "director")
     }
-    /// In the garden, R is a gust of wind and leaves the ripple setting alone.
     @objc private func toggleRipples() {
-        if inGarden {
-            if !isKeyRepeat { renderer.garden.gust() }
-            return
-        }
+        guard !inGarden else { return }
         renderer.ripples.toggle()
         status(renderer.ripples ? "Ripples on · Move to make waves" : "Ripples off")
         UserDefaults.standard.set(renderer.ripples, forKey: "ripples")
